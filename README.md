@@ -1,3 +1,7 @@
+# web-hris
+
+**Cara menjalankan HRIS dan membuat login pertama:** lihat `SETUP.md` di repo **hris-backend** (letakkan kedua repo berdampingan: `hris-backend` dan `hris-web-frontend`).
+
 # web-hris (Next.js)
 
 Tampilan HRIS adalah **design yang sudah di-review dan di-comment** (prototipe). Kodenya ada di `prototype/src`
