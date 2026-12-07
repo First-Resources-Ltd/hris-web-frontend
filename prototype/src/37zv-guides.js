@@ -169,7 +169,7 @@ GUIDES['/guide_severance']={mod:'/severance',ti:'Severance Guide',su:'Pesangon u
 GUIDES['/guide_pph']={mod:'/pph_21',ti:'PPh 21 Guide',su:'Pajak bulanan TER, true-up tahunan dan 1721-A1.',body:()=>
  gdSt('1','Data pajak karyawan',gdUl(['PTKP, NPWP, metode dan KPP per tanggal mulai di '+gdL('PPh-21 Employee Define','/employee_ptkp')+'.',
   'Penghasilan dari pemberi kerja sebelumnya / sebelum go-live di '+gdL('Previous Employer Income','/pph_income_master')+'.']))+
- gdSt('2','Bulanan',gdUl(['PPh 21 dihitung otomatis saat payroll (TER). Cek dengan '+gdL('TER Report','/report_ter')+' dan '+gdL('Tax Check','/tax_check')+'.',
+ gdSt('2','Bulanan',gdUl(['PPh 21 dihitung otomatis saat payroll (TER). Cek dengan '+gdL('TER Report','/report_ter')+'.',
   'Simulasi untuk satu karyawan: '+gdL('Tax Simulation','/tax_simulation')+'.']))+
  gdSt('3','Tahunan / terminasi',gdUl(['Desember (atau bulan terminasi) memakai tarif Pasal 17 setahun; selisih dengan TER Jan–Nov dipotong/dikembalikan.',
   'Proses di '+gdL('PPh 21 Process','/pph_21')+', lalu cetak 1721-A1 dan laporan '+gdL('Final','/report_final')+'.',

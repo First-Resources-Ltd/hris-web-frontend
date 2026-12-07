@@ -18,7 +18,7 @@ SRVX['/discipline_setup']=r=>V[CFG[r].t](r);
 SRVX['/temporary_employee']=r=>'<div class="banner" style="margin-bottom:14px">'+ic('info',18)+'<span><b>View only.</b> A contract extension is made with a PCN.</span></div>'+V[CFG[r].t](r);
 
 /* ---------- views of posted payroll ---------- */
-['/pph_21','/tax_check','/tax_simulation','/bpjs_premium','/report_builder'].forEach(r=>{if(!XREP.includes(r))XREP.push(r)});
+['/pph_21','/tax_simulation','/bpjs_premium','/report_builder'].forEach(r=>{if(!XREP.includes(r))XREP.push(r)});
 /* PPh 21 Process keeps its result on the screen only; the tax itself is in the payroll */
 const _p21=ACT.p21;ACT.p21=function(){try{return _p21.apply(this,arguments)}finally{toast('Calculated on this screen only. It is not saved: the tax of each month is in the posted payroll.')}};
 

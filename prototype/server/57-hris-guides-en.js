@@ -172,7 +172,7 @@
   st('1','Tax data of the employee',ul(['PTKP, NPWP, method and KPP per start date in '+L_('PPh-21 Employee Define','/employee_ptkp')+'; a PTKP change of the next year in PTKP Changes.',
    'Income from a previous employer / before go-live in '+L_('Previous Employer Income','/pph_income_master')+'.']))+
   st('2','Monthly',ul(['The PPh 21 is calculated by the payroll (TER). In a month with a THR or bonus, the payroll finalizes the TER on the salary and the THR together, minus the tax already taken from the THR.',
-   'Check it with the '+L_('TER Report','/report_ter')+' and the '+L_('Tax Check','/tax_check')+'.',
+   'Check it with the '+L_('TER Report','/report_ter')+'.',
    'A simulation for one employee: '+L_('Tax Simulation','/tax_simulation')+'.']))+
   st('3','Yearly / termination',ul(['December (or the month of leaving) uses the Article 17 rates of the year; the difference with the TER of January–November is deducted or paid back.',
    'Process it in '+L_('PPh 21 Process','/pph_21')+', then print the 1721-A1 and the '+L_('Final','/report_final')+' report.',

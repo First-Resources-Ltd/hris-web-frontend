@@ -285,6 +285,6 @@ if(API_ON){
  /* PDC report builder reads the employee screens (real where those screens are connected); nothing is saved */
  apiMap('/pdc_report_builder',{list:async()=>[],deps:['/personal_data_center','/employee_template_gaji','/employee_ptkp','/employee_template_pph','/employee_kpp','/employee_bpjs_tk','/employee_bpjs_kesehatan','/employee_movement']});
  CFG['/report_center'].apiNone=true;   /* index of the reports */
- CFG['/tax_check'].apiNone=true;       /* recomputes the client's fixed Excel cases, no data */
+ if(CFG['/tax_check'])CFG['/tax_check'].apiNone=true;       /* recomputes the client's fixed Excel cases, no data */
  APIMAP['/payroll_process'].p30=P30;   /* reached by the test harness */
 }

@@ -355,7 +355,7 @@ const RCAT=[
  {g:'rpt-tax',p:'TAX',l:'Tax (PPh 21) Reports',i:'file',items:[['Rekap PPh 21','/rpt_pph_rekap','PPh 21 per company and KPP, previous vs selected month, with over-payment carried forward.',1],['e-Bupot 21 Monthly (BPMP)','/bupot_bulanan','Upload file for e-Bupot monthly.'],['e-Bupot A1 Resign / KPP Move','/bupot_a1','A1 for resigned employees or KPP moves.'],['PPh21 Final','/pph_correction','PPh 21 before and after, for a termination that was posted after the payroll of its month.',0,'nonav']]},
  {g:'rpt-bpjs',p:'BPJ',l:'BPJS Reports',i:'shield',items:[['Rekap Jamsostek (BPJS TK)','/rpt_jamsostek','HC and contributions per provider: system vs SIPP, with e-payment code.',1],['Rekap Astek (BPJS TK Programmes)','/rpt_astek','JKK, JKM, JHT and JP per company and provider.',1],['Rekap BPJS Kesehatan','/rpt_bpjs_kes','Payroll vs BPJS Kesehatan invoice per company and BU code.',1],['BPJS TK Upload Files','/bpjs_tk_report','SIPP upload files: template_tk (new worker, new member), template_tk_lanjutan (new worker, existing member), template_tk_na (resigned).',1]]},
  {g:'rpt-loan',p:'LOAN',l:'Loan Reports',i:'list',items:[['Loan Monthly','/rpt_loan_monthly','Loan amount, paid principal and outstanding per company, loan type and organization.',1],['Employee Receivable Memo','/rpt_loan_memo','Memo to Finance: loans paid off, transferred or terminated employees.',1]]},
- {g:'rpt-chk',p:'CHK',l:'Checks & Reconciliation',i:'check',items:[['Performance Allowance, Prorate & Leave Travel Check','/payroll_rule_check','Check the special payroll rules per employee.'],['Tax Calculation Check','/tax_check','Compare the tax engine with the calculation cases.']]},
+ {g:'rpt-chk',p:'CHK',l:'Checks & Reconciliation',i:'check',items:[['Performance Allowance, Prorate & Leave Travel Check','/payroll_rule_check','Check the special payroll rules per employee.']]},
  {g:'rpt-bld',p:'BLD',l:'Report Builder',i:'chart',items:[['Report Builder','/pdc_report_builder','Build your own employee list.'],['Advanced Report Builder','/report_builder','Join data from several menus.']]},
  {g:'rpt-set',p:'SET',l:'Report Setup',i:'sliders',items:[['Report Settings','/report_settings','Letterhead, memo texts, facecard and BPJS options.'],['Report Category','/report_category','Business group, region and job level group used as report filters.'],['Report Signatory','/report_signatory','Names and titles in the signature blocks.']]}];
 (function(){const top=NAV.find(n=>n.g==='rpt');if(!top||top.__37)return;top.__37=1;top.l='Reports';
@@ -363,7 +363,7 @@ const RCAT=[
  const rc=take('/report_center')||N('Report Center','/report_center');
  /* each report sits in a "Report" group of its own module (the user, 03-12-2026); the Reports menu keeps the Report Center,
     the builders and the report setup */
- const HOME={'rpt-emp':'emp','rpt-pay':'pay','rpt-tax':'tax','rpt-bpjs':'bpjs','rpt-loan':'loan'},ONE={'/payroll_rule_check':'pay','/tax_check':'tax'};
+ const HOME={'rpt-emp':'emp','rpt-pay':'pay','rpt-tax':'tax','rpt-bpjs':'bpjs','rpt-loan':'loan'},ONE={'/payroll_rule_check':'pay'};
  const rptGroup=m=>{const mod=NAV.find(n=>n.g===m);if(!mod||!mod.k)return null;let g=mod.k.find(x=>x.g===m+'-rpt');
   if(!g){g={g:m+'-rpt',l:'Report',k:[]};const i=mod.k.findIndex(x=>x.k&&/^setup/i.test(x.l||''));i<0?mod.k.push(g):mod.k.splice(i,0,g);IDX['g:'+g.g]=[mod,g]}return [mod,g]};
  const groups=RCAT.map(c=>{const g={g:c.g,l:c.l,k:[]};c.items.forEach(it=>{if(it[4]==='nonav')return;let n=take(it[1]);if(!n){n=N(it[0],it[1]);LEAVES.push(n)}
