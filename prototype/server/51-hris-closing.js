@@ -1,0 +1,147 @@
+/* ---------- Payroll Closing Checklist and Compare with Old Payroll (the user, 03-12-2026) ----------
+ * The checklist reads what is still open before a payroll month is posted, each with a button to the screen that fixes it.
+ * The comparison reads an Excel file of the old payroll in the browser (the file never goes to the server) and compares it
+ * with the lines of the slips of HRIS, also before Post. */
+const XCL='/payroll_closing',XCB='/payroll_compare';
+L(XCL,{t:'xcl',ti:'Payroll Closing Checklist',c:'',f:''});L(XCB,{t:'xcb',ti:'Compare with Manual or Previous Payroll',c:'',f:''});
+navAdd30('pay-run',N('Payroll Closing Checklist',XCL));navAdd30('pay-run',N('Compare with Manual or Previous Payroll',XCB));
+/* the checklist comes before Monthly Salary (the user, 05-12-2026) */
+{const g=IDX['g:pay-run'];if(g){const k=g[g.length-1].k,i=k.findIndex(x=>x.r===XCL),j=k.findIndex(x=>x.r==='/payroll_process');if(j>=0&&i>j)k.splice(j,0,k.splice(i,1)[0])}}
+const xMonthEnd=p=>{const [y,m]=p.split('-').map(Number);return p+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')};
+const xTry=async f=>{try{return {ok:1,v:await f()}}catch(e){return {ok:0,err:e.status===403?'You have no access to this list.':e.message}}};
+/* transactions that change the payroll; 'period' = filtered by the payroll month, else by the date up to the end of the month */
+const XCLT=[['/employee_movement','date'],['/employee_termination','date'],['/trn_pelanggaran','date'],['/trn_personal_salary','date'],['/salary_by_schedule','date'],['/ScreenSalaryAdjustment','period'],['/employee_loan','date']];
+
+async function xclLoad(p,light){const per=p.per,end=xMonthEnd(per),d={};
+ const runs=await xTry(()=>sapi('GET','payroll/runs?type=Salary'));d.runs=runs;
+ d.run=runs.ok?(runs.v||[]).find(r=>r.period===per)||null:null;
+ const jobs=[
+  xTry(()=>sapi('GET','payroll/candidates?period='+per)).then(x=>d.cand=x),
+  xTry(()=>sapi('GET','new-employees?counts=1&limit=1')).then(x=>d.ne=x),
+  xTry(()=>sapi('GET','data-changes')).then(x=>d.pdc=x),
+  xTry(()=>sapi('GET','payroll/final/cases')).then(x=>d.fin=x),
+  xTry(()=>sapi('GET','medical/claims-payroll')).then(x=>d.med=x),
+  xTry(()=>sapi('GET','payroll/rule-check?period='+per)).then(x=>d.rc=x),
+  Promise.all(XCLT.map(([t,k])=>xTry(()=>sapi('GET','transactions?type='+encodeURIComponent(t)+'&counts=1&limit=1&'+(k==='period'?'period='+per:'date_to='+end))).then(x=>[t,x]))).then(x=>d.trx=x)];
+ if(d.run&&!light)jobs.push((async()=>{const out=[];for(let pg=1;pg<=40;pg++){const o=await sapi('GET','payroll/runs/'+d.run.id+'/results?limit=500&page='+pg);out.push(...(o.rows||[]));if(out.length>=(+o.total||0)||!(o.rows||[]).length)break}return out})().then(v=>d.res={ok:1,v},e=>d.res={ok:0,err:e.message}));
+ await Promise.all(jobs);p.d=d}
+
+function xclChecks(per,d){const C=[],add=(s,t,txt,go,btn)=>C.push({s,t,txt,go,btn}),lab=r=>(IDX_R[r]||{}).l||r,few=(L,f)=>L.slice(0,5).map(f).join(', ')+(L.length>5?' and '+(L.length-5)+' more':'');
+ // 1. transactions
+ const open=[];let deny=0;(d.trx||[]).forEach(([t,x])=>{if(!x.ok){deny++;return}const c=x.v.counts||{},n=(+c.Open||0)+(+c.Approved||0);if(n)open.push([t,+c.Open||0,+c.Approved||0])});
+ add(open.length?'warn':deny===XCLT.length?'na':'ok','Transactions of the month are posted',open.length?open.map(([t,o,a])=>lab(t)+': '+(o?o+' Open':'')+(o&&a?', ':'')+(a?a+' Approved':'')).join(' · ')+'. Post or cancel them, then generate again.':'No Open or Approved record on or before '+dfmt(xMonthEnd(per))+'.'+(deny?' ('+deny+' list(s) without access)':''),open[0]&&open[0][0],'Open');
+ // 2. new employees
+ if(d.ne&&d.ne.ok){const c=d.ne.v.counts||{},n=(+c.Open||0)+(+c.Approved||0);add(n?'warn':'ok','New employees are posted',n?n+' new employee record(s) are not posted yet. A new employee is paid only after Post.':'No new employee is waiting.','/new_employee','Open')}
+ else add('na','New employees are posted',d.ne?d.ne.err:'');
+ // 3. personal data changes
+ if(d.pdc&&d.pdc.ok){const L=(d.pdc.v||[]).filter(x=>x.status==='Open'||x.status==='Approved');add(L.length?'warn':'ok','Personal data changes are posted',L.length?L.length+' request(s) are waiting: '+few(L,x=>x.employee_no)+'. Start date and marital status change the payroll.':'No request is waiting.',XPDR,'Open')}
+ else add('na','Personal data changes are posted',d.pdc?d.pdc.err:'');
+ // 3b. ESS medical claims: the payroll pays only the claims posted in the Medical module (the user, 05-12-2026)
+ if(d.med&&d.med.ok){const L=(d.med.v||[]).filter(x=>x.status==='Open'&&(!x.period||x.period<=per));add(L.length?'warn':'ok','ESS medical claims are posted',L.length?L.length+' claim(s) are not posted in Medical › ESS Medical Claims: '+few(L,x=>x.employee_no)+'. Only posted claims are paid.':'No claim is waiting.','/ess_medical_claims','Open')}
+ else add('na','ESS medical claims are posted',d.med?d.med.err:'');
+ // 4. generated
+ const R=d.res&&d.res.ok?d.res.v:[];
+ add(d.run?'ok':'warn','Payroll of the month is generated',d.run?'Run '+(d.run.code||per)+' · '+(d.run.employees||R.length)+' employee(s) · status '+d.run.status+'.':'Payroll '+per+' is not generated yet.','/payroll_process',d.run?'Open':'Generate');
+ // 5. everyone generated
+ if(d.cand&&d.cand.ok){const L=d.cand.v||[];add(L.length?'warn':'ok','Every employee of the month is in the payroll',L.length?L.length+' employee(s) can be paid but are not generated: '+few(L,x=>x.employee_no+' '+x.full_name)+'.':'Nobody is missing.','/payroll_process','Open')}
+ else add('na','Every employee of the month is in the payroll',d.cand?d.cand.err:'');
+ // 6. take-home pay
+ if(d.run){const L=R.filter(x=>+x.net<=0);add(L.length?'warn':'ok','Take-home pay is above zero',L.length?L.length+' employee(s) have a take-home pay of zero or less: '+few(L,x=>x.employee_no+' '+rp(+x.net||0))+'.':R.length+' result(s) checked.','/payroll_process','Open')}
+ // 7. special cases
+ if(d.rc&&d.rc.ok){const L=d.rc.v.rows||[],pr=L.filter(x=>+x.share<1).length,nx=L.filter(x=>x.deferred).length,sp=L.filter(x=>+x.warning>0).length,cr=L.filter(x=>+x.carry>0).length;
+  add('info','Special cases are reviewed',pr+' prorated · '+cr+' carried from last month · '+nx+' paid next month · '+sp+' with a warning-letter deduction. Check them before Post.',XRC,'Review')}
+ // 8. comparison
+ add('info','Compared with the manual or previous payroll','Optional: compare the slips with the Excel file of the manual or previous payroll, also before Post.',XCB,'Compare');
+ // 9. posted
+ if(d.run){const n=R.length,p=R.filter(x=>x.status==='Posted').length;add(n&&p===n?'ok':'warn','Payroll is posted',n&&p===n?'All '+n+' result(s) are posted.':p+' of '+n+' result(s) are posted.','/payroll_process','Open')}
+ // 10. PPh 21 final of leavers
+ if(d.fin&&d.fin.ok){const L=(d.fin.v||[]).filter(x=>(x.period||'')<=per);add(L.length?'warn':'ok','PPh 21 final of the leavers is done',L.length?L.length+' leaver(s) still need the PPh 21 final: '+few(L,x=>x.employee_no)+'. Do it after the salary of the month is posted.':'No leaver is waiting.','/pph_correction','Open')}
+ else add('na','PPh 21 final of the leavers is done',d.fin?d.fin.err:'');
+ return C}
+
+SRVX[XCL]=r=>{const P=xp(r);P.per=P.per||(SRV.lastPer||TODAY.slice(0,7));
+ if(!xLoad(r,xclLoad))return xWait(r,'Payroll Closing Checklist');
+ const C=xclChecks(P.per,P.d||{}),warn=C.filter(c=>c.s==='warn').length,ICO={ok:['check','ok','Done'],warn:['alert','warn','To do'],info:['info','mut','Check'],na:['lock','mut','No access']};
+ return ph('Payroll Closing Checklist','What is still open before the payroll of a month is posted. Work from top to bottom; generate again after a change.')+
+  '<div class="card tbar" style="margin-bottom:16px"><label class="row small" style="gap:6px">Month<input type="month" data-chg="xclper" value="'+esc(P.per)+'"></label>'+
+  '<span class="small '+(warn?'warn':'ok')+'" style="font-weight:600">'+(warn?warn+' item(s) to do':'Nothing to do')+'</span>'+B('Check again','xagain',{sm:1,id:r})+'</div>'+
+  '<section class="card" style="overflow:hidden">'+xTable([['#'],['Status'],['Check'],['Result'],['']],C.map((c,i)=>{const k=ICO[c.s];return '<tr><td class="mut">'+(i+1)+'</td><td class="nowrap '+k[1]+'">'+ic(k[0],15)+' '+k[2]+'</td><td style="font-weight:600">'+esc(c.t)+'</td><td class="small">'+esc(c.txt||'')+'</td><td class="r">'+(c.go&&IDX_R[c.go]?B(c.btn||'Open','xclgo',{sm:1,id:c.go}):'')+'</td></tr>'}),'')+'</section>'};
+CHG.xclper=el=>{const P=xp(XCL);if(!/^\d{4}-\d\d$/.test(el.value))return;P.per=el.value;P.st='';render()};
+ACT.xclgo=id=>go(id);
+
+/* ---------- Compare with Old Payroll ---------- */
+const XCBK='hris.compare.map';
+const xcbNum=v=>{if(v&&typeof v==='object')return +v.num||0;let s=String(v==null?'':v).trim();if(!s)return 0;if(/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s))s=s.replace(/\./g,'').replace(',','.');else s=s.replace(/,/g,'');const n=+s.replace(/[^\d.\-]/g,'');return isFinite(n)?n:0};
+const xcbTxt=v=>v&&typeof v==='object'?String(v.num):String(v==null?'':v).trim();
+const xcbMapGet=()=>{try{return JSON.parse(localStorage.getItem(XCBK)||'{}')||{}}catch(e){return {}}};
+const xcbMapSet=m=>{try{localStorage.setItem(XCBK,JSON.stringify(m))}catch(e){}};
+/* the head row and the columns of a sheet: an ID column, a name column, item columns "I01 - name" and the take-home pay */
+function xcbSheet(rows){for(let i=0;i<Math.min(15,rows.length);i++){const H=(rows[i]||[]).map(xcbTxt),id=H.findIndex(h=>/^(employee\s*id|nik|emp(loyee)?\s*no\.?|id karyawan)$/i.test(h));if(id<0)continue;
+  const items=[];H.forEach((h,c)=>{const m=h.match(/^([A-Z]\d+)\s*-\s*(.*)$/);if(m&&!/current$/i.test(h))items.push({c,code:m[1],name:m[2]});else if(/^(thp|take\s*home\s*pay)$/i.test(h))items.push({c,code:'THP',name:'Take-home pay'})});
+  if(items.length<2)continue;
+  return {head:i,id,name:H.findIndex(h=>/^(employee\s*name|name|nama)/i.test(h)),items}}return null}
+async function xcbHris(p){const o=await sapi('GET','reports/payroll?menu=/salary_analysis&from='+p.per+'&to='+p.per+'&compare=1'),M={},NM={};(DB['/komponen_gaji']||[]).forEach(k=>{if(k.kode&&k.nama)NM[String(k.nama).trim().toLowerCase()]=k.kode});
+ ((o.payruns||[])[0]||{rows:[]}).rows.forEach(x=>{const it={};(x.slip||[]).forEach(([c,k,a])=>{it[c]=(it[c]||0)+(+a||0)});it.THP=+((x.calc||{}).thp||0);((x.calc||{}).comp||[]).forEach(c=>{if(c[2]&&c[0])NM[String(c[0]).trim().toLowerCase()]=c[2]});M[String(x.nik)]={name:x.nama||'',st:x.status||'',it}});p.h=M;p.nm=NM}
+/* the same code; else the same name as an item of HRIS (e.g. I1102 - Biaya Driver 2 = I12); else the short code when only one column has it */
+function xcbAuto(c,items,nm,cols){if(items.has(c.code)||c.code==='THP')return c.code;const byName=nm[String(c.name).trim().toLowerCase()];if(byName&&items.has(byName))return byName;
+ const p3=c.code.slice(0,3);return items.has(p3)&&cols.filter(x=>x.code.slice(0,3)===p3).length===1?p3:''}
+function xcbRun(P){const S=P.sheet&&P.book?P.book[P.sheet]:null,F=S?xcbSheet(S):null;if(!F||!P.h)return null;const map=xcbMapGet(),items=new Set(['THP']);Object.values(P.h).forEach(e=>Object.keys(e.it).forEach(k=>items.add(k)));
+ const cols=F.items.map(x=>({...x,to:map[x.code]!==undefined?map[x.code]:xcbAuto(x,items,P.nm||{},F.items)})),old={};
+ S.slice(F.head+1).forEach(r=>{const id=xcbTxt(r[F.id]);if(!id)return;const it={};cols.forEach(c=>{if(c.to)it[c.to]=(it[c.to]||0)+xcbNum(r[c.c])});old[id]={name:F.name>=0?xcbTxt(r[F.name]):'',it}});
+ const tos=[...new Set(cols.map(c=>c.to).filter(Boolean))],tol=+P.tol||1,diff=[],per={},onlyOld=[],onlyNew=[];
+ Object.keys(old).forEach(id=>{const h=P.h[id];if(!h){onlyOld.push([id,old[id].name]);return}tos.forEach(t=>{const a=old[id].it[t]||0,b=h.it[t]||0;if(Math.abs(b-a)>=tol){diff.push([id,h.name||old[id].name,t,a,b,b-a]);const q=per[t]||(per[t]={n:0,a:0,b:0});q.n++;q.a+=a;q.b+=b}})});
+ Object.keys(P.h).forEach(id=>{if(!old[id])onlyNew.push([id,P.h[id].name])});
+ return {F,cols,items:[...items].sort(),tos,diff,per,onlyOld,onlyNew,both:Object.keys(old).filter(id=>P.h[id]).length,emp:new Set(diff.map(d=>d[0])).size}}
+
+SRVX[XCB]=r=>{const P=xp(r);P.per=P.per||(SRV.lastPer||TODAY.slice(0,7));P.tol=P.tol||1;
+ if(!xLoad(r,xcbHris))return xWait(r,'Compare with Manual or Previous Payroll');
+ const X=xcbRun(P),sheets=P.book?Object.keys(P.book):[];
+ let h=ph('Compare with Manual or Previous Payroll','Compare the slips of HRIS (also before Post) with an Excel file of the manual or previous payroll system, per employee and per item. The file stays in this browser.')+
+  '<div class="card tbar" style="margin-bottom:16px;flex-wrap:wrap"><label class="row small" style="gap:6px">Month<input type="month" data-chg="xcbper" value="'+esc(P.per)+'"></label>'+
+  '<label class="row small" style="gap:6px">Excel file<input type="file" accept=".xlsx" data-chg="xcbfile"></label>'+
+  (sheets.length?'<label class="row small" style="gap:6px">Sheet<select data-chg="xcbsheet">'+sheets.map(s=>'<option'+(s===P.sheet?' selected':'')+'>'+esc(s)+'</option>').join('')+'</select></label>':'')+
+  '<label class="row small" style="gap:6px">Difference from<input type="number" min="0" step="1" style="width:90px" data-chg="xcbtol" value="'+esc(P.tol)+'"></label>'+
+  '<span class="mut small">HRIS: '+Object.keys(P.h||{}).length+' employee(s) in '+esc(P.per)+(P.fname?' · file: '+esc(P.fname):'')+'</span></div>';
+ if(!P.book)return h+'<section class="card"><p class="mut">Choose the Excel file of the manual or previous payroll (salary analysis: one row per employee, a column Employee ID and item columns such as "I01 - Gaji Pokok" and THP).</p></section>';
+ if(!X)return h+'<section class="card"><p class="warn">This sheet has no column Employee ID (or NIK) with item columns such as "I01 - Gaji Pokok". Choose another sheet.</p></section>';
+ const cards=[['Employees in both',X.both],['With a difference',X.emp],['Only in the file',X.onlyOld.length],['Only in HRIS',X.onlyNew.length]];
+ h+='<div class="row" style="gap:12px;margin-bottom:16px;flex-wrap:wrap">'+cards.map(c=>'<div class="card" style="min-width:150px;padding:12px 16px"><div class="mut small">'+c[0]+'</div><div style="font-size:22px;font-weight:600">'+c[1]+'</div></div>').join('')+B('Download Excel','xcbxl',{sm:1,i:'download'})+'</div>';
+ const PT=Object.entries(X.per).sort((a,b)=>b[1].n-a[1].n);
+ h+='<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>Differences per item</b></div>'+xTable([['Item'],['Employees',1],['Old payroll',1],['HRIS',1],['HRIS − old',1]],PT.map(([t,q])=>'<tr class="click" data-act="xcbit" data-id="'+esc(t)+'"><td>'+esc(t)+(P.it===t?' ◂':'')+'</td><td class="r">'+q.n+'</td><td class="r">'+xAmt(q.a)+'</td><td class="r">'+xAmt(q.b)+'</td><td class="r">'+xAmt(q.b-q.a)+'</td></tr>'),'No difference.')+'</section>';
+ const q=(P.q||'').toLowerCase(),D=X.diff.filter(d=>(!P.it||d[2]===P.it)&&(!q||(d[0]+' '+d[1]).toLowerCase().includes(q))),PS=25,pg=Math.min(P.pg||1,Math.max(1,Math.ceil(D.length/PS)));
+ h+='<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>Differences per employee</b>'+(P.it?B('All items','xcbit',{sm:1,id:''}):'')+'<div class="sin">'+ic('search',16)+'<input data-chg="xcbq" placeholder="NIK or name" value="'+esc(P.q||'')+'"></div><span class="mut small">'+D.length+' line(s)</span></div>'+
+  xTable([['Employee ID'],['Name'],['Item'],['Old payroll',1],['HRIS',1],['HRIS − old',1]],D.slice((pg-1)*PS,pg*PS).map(d=>'<tr><td>'+esc(d[0])+'</td><td>'+esc(d[1])+'</td><td>'+esc(d[2])+'</td><td class="r">'+xAmt(d[3])+'</td><td class="r">'+xAmt(d[4])+'</td><td class="r">'+xAmt(d[5])+'</td></tr>'),'No difference.')+
+  '<div class="tbar">'+B('Previous','xcbpg',{sm:1,id:pg-1,dis:pg<=1})+'<span class="mut small">Page '+pg+' of '+Math.max(1,Math.ceil(D.length/PS))+'</span>'+B('Next','xcbpg',{sm:1,id:pg+1,dis:pg*PS>=D.length})+'</div></section>';
+ if(X.onlyOld.length||X.onlyNew.length)h+='<section class="card" style="margin-bottom:16px"><b>Not in both</b><p class="small">Only in the file: '+esc(X.onlyOld.slice(0,30).map(x=>x[0]+' '+x[1]).join(', ')||'-')+(X.onlyOld.length>30?' …':'')+'</p><p class="small">Only in HRIS: '+esc(X.onlyNew.slice(0,30).map(x=>x[0]+' '+x[1]).join(', ')||'-')+(X.onlyNew.length>30?' …':'')+'</p></section>';
+ h+='<section class="card" style="overflow:hidden"><div class="tbar"><b>Columns of the file and the item of HRIS</b><span class="mut small">A code of HRIS is chosen when it is the same; the choice is kept in this browser.</span></div>'+
+  xTable([['Column of the file'],['Item of HRIS']],X.cols.map(c=>'<tr><td>'+esc(c.code+' - '+c.name)+'</td><td><select data-chg="xcbmap" data-k="'+esc(c.code)+'"><option value="">(not compared)</option>'+X.items.map(t=>'<option'+(t===c.to?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select></td></tr>'),'')+'</section>';
+ return h};
+CHG.xcbper=el=>{const P=xp(XCB);if(!/^\d{4}-\d\d$/.test(el.value))return;P.per=el.value;P.st='';P.pg=1;render()};
+CHG.xcbtol=el=>{xp(XCB).tol=Math.max(0,+el.value||0);render()};
+CHG.xcbq=el=>{const P=xp(XCB);P.q=el.value;P.pg=1;render()};
+CHG.xcbsheet=el=>{const P=xp(XCB);P.sheet=el.value;P.pg=1;P.it='';render()};
+CHG.xcbmap=el=>{const m=xcbMapGet();m[el.dataset.k]=el.value;xcbMapSet(m);xp(XCB).pg=1;render()};
+CHG.xcbfile=async el=>{const f=el.files&&el.files[0],P=xp(XCB);if(!f)return;try{P.book=await xlsxReadAll(await f.arrayBuffer());P.fname=f.name;const names=Object.keys(P.book);P.sheet=names.find(s=>xcbSheet(P.book[s]))||names[0];P.pg=1;P.it='';render()}catch(e){toast('This file cannot be read: '+e.message)}};
+ACT.xcbit=id=>{const P=xp(XCB);P.it=P.it===id?'':id;P.pg=1;render()};
+ACT.xcbpg=id=>{xp(XCB).pg=+id;render()};
+ACT.xcbxl=()=>{const P=xp(XCB),X=xcbRun(P);if(!X)return;
+ saveXlsx('Compare with previous payroll '+P.per,xlsxBuild([
+  {name:'Per item',rows:[['Item','Employees','Old payroll','HRIS','HRIS - old']].concat(Object.entries(X.per).map(([t,q])=>[t,q.n,q.a,q.b,q.b-q.a])),opt:{head:1,freeze:1}},
+  {name:'Per employee',rows:[['Employee ID','Name','Item','Old payroll','HRIS','HRIS - old']].concat(X.diff),opt:{head:1,freeze:1,textCols:[0]}},
+  {name:'Not in both',rows:[['Employee ID','Name','Where']].concat(X.onlyOld.map(x=>[x[0],x[1],'Only in the file']),X.onlyNew.map(x=>[x[0],x[1],'Only in HRIS'])),opt:{head:1,textCols:[0]}},
+  {name:'Columns',rows:[['Column of the file','Item of HRIS']].concat(X.cols.map(c=>[c.code+' - '+c.name,c.to||'(not compared)'])),opt:{head:1}}]))};
+
+/* ---------- Monthly Salary: how far the checklist before Generate is (the user, 05-12-2026) ----------
+   Transactions, new employees, personal data changes and ESS medical claims of the month: done or still pending. */
+const XCLP={},XCLPRE=['Transactions of the month are posted','New employees are posted','Personal data changes are posted','ESS medical claims are posted'];
+function xclBar(r,per){const c=XCLP[per];if(!c){XCLP[per]={busy:1};const p={per};xclLoad(p,1).then(()=>{XCLP[per]={C:xclChecks(per,p.d).filter(x=>XCLPRE.includes(x.t))}},e=>{XCLP[per]={err:e.message}}).then(()=>{if(S.v===r)render()})}
+ const x=XCLP[per];if(x.busy)return '<div class="card" style="margin-bottom:12px;padding:12px 16px" aria-busy="true"><span class="mut small">Reading the payroll checklist of '+esc(per)+'…</span></div>';
+ if(x.err)return '<div class="card" style="margin-bottom:12px;padding:12px 16px"><span class="small warn">The checklist could not be read: '+esc(x.err)+'</span></div>';
+ const C=x.C.filter(c=>c.s==='ok'||c.s==='warn'),done=C.filter(c=>c.s==='ok').length,pct=C.length?Math.round(done*100/C.length):100,todo=C.filter(c=>c.s==='warn'),ready=!todo.length;
+ return '<div class="card" style="margin-bottom:12px;padding:12px 16px"><div class="row jb" style="gap:10px;flex-wrap:wrap"><b>Payroll checklist before Generate: '+pct+'% ('+done+' of '+C.length+' done)</b>'+
+  '<span class="small '+(ready?'ok':'warn')+'" style="font-weight:600">'+(ready?'Ready to generate':todo.length+' pending job(s)')+'</span><span style="flex:1"></span>'+B('Open checklist','xclgo',{sm:1,id:XCL})+B('Check again','xclre',{sm:1,id:per})+'</div>'+
+  '<div role="progressbar" aria-label="Payroll checklist" aria-valuemin="0" aria-valuemax="100" aria-valuenow="'+pct+'" style="height:10px;border-radius:6px;background:var(--line,#e5e7eb);margin:8px 0;overflow:hidden"><div style="height:100%;width:'+pct+'%;background:'+(ready?'var(--ok,#16a34a)':'var(--warn,#d97706)')+'"></div></div>'+
+  (todo.length?'<ul class="small" style="margin:0;padding-left:18px">'+todo.map(c=>'<li><b>'+esc(c.t)+':</b> '+esc(c.txt||'')+'</li>').join('')+'</ul>':'')+'</div>'}
+ACT.xclre=per=>{delete XCLP[per];render()};
+{const _ms51=SRVX['/payroll_process'];SRVX['/payroll_process']=function(r){const h=_ms51.apply(this,arguments),P=xp(r);if(typeof h!=='string'||P.st!=='ok'||!P.per)return h;
+ const i=h.indexOf('<div class="card tbar" style="margin-bottom:16px">');return i<0?h:h.slice(0,i)+xclBar(r,P.per)+h.slice(i)}}
