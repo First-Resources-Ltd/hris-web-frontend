@@ -1,0 +1,100 @@
+// Local HRIS with the server: the pages in server-ui and the HRIS API on one address, http://127.0.0.1:3200.
+// Only this computer can open it. Only /hris-api is passed on to Laravel; its other addresses stay closed.
+// HRIS_UAT=1 starts the temporary UAT mode (docs/BACKEND-UAT-3200-KOLOM.md): other screens, and only its part of the API.
+// UAT (port 3100) does not use this program. Started by `Mulai HRIS Server Lokal.cmd`; stop with Ctrl+C.
+import http from 'node:http';
+import { spawn } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { fileURLToPath } from 'node:url';
+
+const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
+const HOST = '127.0.0.1', PORT = +(process.env.HRIS_PORT || 3200), API = +(process.env.HRIS_API_PORT || PORT + 1);
+const ENV = process.env.HRIS_ENV || 'hrislocal', BACKEND = process.env.HRIS_BACKEND || path.join(root, '../hris-backend');
+const PHP = process.env.HRIS_PHP || path.join(root, '../hris-tools/php/php.exe');
+const ORIGIN = `http://${HOST}:${PORT}`, MB = 1024 * 1024, UAT = process.env.HRIS_UAT === '1';
+// Several PHP processes answer at the same time (the built-in PHP server answers one request at a time, and on Windows it has no
+// workers): HRIS_PHP_WORKERS, else 8 or fewer on a small computer. They listen on the ports API, API+1, ... Each request goes to the
+// least busy one, so a long payroll or report does not make the other users wait. The temporary UAT mode keeps one.
+const WORKERS = UAT ? 1 : Math.max(1, Math.min(32, +process.env.HRIS_PHP_WORKERS || Math.min(8, Math.max(2, os.cpus().length - 2))));
+const busy = Array(WORKERS).fill(0);
+
+if (!['hrislocal', 'hrisfull', 'hristest'].includes(ENV)) stop('HRIS_ENV must be hrislocal, hrisfull or hristest.');
+if (!existsSync(path.join(BACKEND, '.env.' + ENV))) stop(`The settings file .env.${ENV} is missing in ${BACKEND}.`);
+if (existsSync(path.join(BACKEND, '.env'))) stop('A general .env file was found in the backend folder. Nothing was started.');
+function stop(text) { console.error(text); process.exit(1); }
+
+const FILES = {
+  '/': ['server-ui/index.html', 'text/html'], '/app.js': ['server-ui/app.js', 'text/javascript'], '/app.css': ['server-ui/app.css', 'text/css'],
+  '/hris': ['server-ui/hris.html', 'text/html'], '/hris/app.js': [UAT ? 'dist-server/uat.js' : 'dist-server/hris.js', 'text/javascript'], '/hris/app.css': ['dist-server/hris.css', 'text/css'],
+};
+const SAFE = {
+  'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'x-frame-options': 'DENY', 'referrer-policy': 'no-referrer', 'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+};
+// The HRIS screens use style attributes and small images in the code. Scripts in a page stay blocked.
+const SCREENS = { ...SAFE, 'content-security-policy': SAFE['content-security-policy'].replace("style-src 'self'", "style-src 'self' 'unsafe-inline'").replace("img-src 'self'", "img-src 'self' data: blob:") };
+// Some forms of the screens (for example the items of a salary decision) use small handlers inside the page. They are only
+// allowed in the temporary UAT mode on this computer, and must be replaced before production.
+if (UAT) SCREENS['content-security-policy'] += "; script-src-attr 'unsafe-inline'";
+const answer = (res, status, message) => { if (res.headersSent) { res.destroy(); return; } res.writeHead(status, { ...SAFE, 'content-type': 'application/json' }); res.end(JSON.stringify({ success: false, code: 'SERVER', message })); };
+
+// only what the API needs; addresses claimed by a browser (X-Forwarded-…) are not passed on
+const PASS = ['accept', 'content-type', 'content-length', 'cookie', 'origin', 'sec-fetch-site', 'user-agent', 'x-csrf-token'];
+// the bridge for ESS (exit clearance and exit interview) and the recruitment portal: on only with HRIS_BRIDGE=on in the backend
+const BRIDGE = /^\/hris-(ess|bridge)\/[a-z0-9/_-]+(\?[^#]*)?$/i;
+function proxy(req, res) {
+  if (+req.headers['content-length'] > (UAT && req.url === '/hris-api/uat/save' ? 32 : 2) * MB) { answer(res, 413, 'This is too large.'); req.resume(); return; }
+  if (req.headers['transfer-encoding']) { answer(res, 411, 'Send the length of the data.'); req.resume(); return; }
+  // the least busy PHP process; the first one when all are equal
+  const w = busy.indexOf(Math.min(...busy)), port = API + w;
+  const headers = { host: `${HOST}:${port}` };
+  for (const h of PASS) if (req.headers[h] !== undefined) headers[h] = req.headers[h];
+  // the apps of the other team (ESS, the recruitment portal) sign in with their own bearer token
+  if (BRIDGE.test(req.url) && req.headers.authorization !== undefined) headers.authorization = req.headers.authorization;
+  busy[w]++; let done = false; const free = () => { if (!done) { done = true; busy[w]--; } };
+  res.on('close', free);
+  const up = http.request({ host: HOST, port, method: req.method, path: req.url, headers, timeout: 130000 }, (r) => {
+    const out = { ...r.headers }; delete out['x-powered-by']; delete out.connection;
+    res.writeHead(r.statusCode, out); r.pipe(res);
+  });
+  up.on('timeout', () => up.destroy(new Error('timeout')));
+  up.on('error', () => answer(res, 503, 'The HRIS API does not answer. Check the HRIS server window, then try again.'));
+  req.on('aborted', () => up.destroy());
+  req.pipe(up);
+}
+
+const server = http.createServer(async (req, res) => {
+  const host = (req.headers.host || '').toLowerCase();
+  if (host === `localhost:${PORT}` && req.method === 'GET') { res.writeHead(302, { ...SAFE, location: ORIGIN + '/' }); res.end(); return; }
+  if (host !== `${HOST}:${PORT}`) { answer(res, 403, 'Open ' + ORIGIN); return; }
+  if (/^\/hris-api\/[a-z0-9/_-]+(\?[^#]*)?$/i.test(req.url) || BRIDGE.test(req.url)) { proxy(req, res); return; }
+  const f = req.method === 'GET' && FILES[req.url.split('?')[0]];
+  if (!f) { answer(res, 404, 'Not found'); return; }
+  try {
+    const body = await readFile(path.join(root, f[0]));
+    res.writeHead(200, { ...(f[0] === 'server-ui/hris.html' ? SCREENS : SAFE), 'content-type': f[1] + '; charset=utf-8' }); res.end(body);
+  } catch { answer(res, 500, 'A page of HRIS is missing.'); }
+});
+
+const phps = []; let closing = false;
+function startPhp(port) {
+  const php = spawn(PHP, [...(UAT ? ['-d', 'post_max_size=33M', '-d', 'memory_limit=768M'] : ['-d', 'max_execution_time=120', '-d', 'memory_limit=768M']), '-S', `${HOST}:${port}`, '-t', path.join(BACKEND, 'public'), path.join(BACKEND, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php')], {
+    cwd: path.join(BACKEND, 'public'), stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true,
+    env: { ...process.env, APP_ENV: ENV, HRIS_LOCAL_ONLY: 'true', HRIS_ORIGIN: ORIGIN, HRIS_COOKIE_SECURE: 'false', HRIS_UAT_MODE: UAT ? 'true' : 'false' },
+  });
+  php.on('error', () => stop('PHP cannot be started: ' + PHP));
+  php.on('exit', () => { if (!closing) { for (const p of phps) p.kill(); stop(`The HRIS API stopped. Port ${port} may be in use. Close the other HRIS server window and start again.`); } });
+  phps.push(php);
+}
+function close() { if (closing) return; closing = true; for (const p of phps) p.kill(); server.close(); setTimeout(() => process.exit(0), 300); }
+for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, close);
+process.on('exit', () => { closing = true; for (const p of phps) p.kill(); });
+
+server.on('error', (e) => stop(e.code === 'EADDRINUSE' ? `Port ${PORT} is already in use: close the other HRIS server window.` : String(e.message)));
+server.listen(PORT, HOST, () => {
+  for (let i = 0; i < WORKERS; i++) startPhp(API + i);
+  console.log(`HRIS server (local, only this computer${UAT ? ', temporary UAT mode' : ''}): ${ORIGIN} (${WORKERS} PHP process${WORKERS > 1 ? 'es' : ''}, ports ${API}${WORKERS > 1 ? '-' + (API + WORKERS - 1) : ''})`);
+});

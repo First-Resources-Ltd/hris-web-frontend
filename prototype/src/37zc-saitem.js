@@ -1,0 +1,18 @@
+/* ---------- UAT4-34: Salary Item and Salary Item Group as in Blue (1043050000 Payroll - Salary Item Master) ----------
+ * First the groups, then the items; every item chooses its group. Salary Item shows the items in four tabs (Income
+ * Template, Income Fixed Template, Deduction Template, Deduction Fixed Template) with their group; Salary Item List
+ * shows the items under their group. The groups are the columns of Rekap / Detail Upah and Non Upah, so those reports
+ * stay short. */
+const SI='/komponen_gaji',SIG='/group_komponen_gaji';
+(function(){const c=CFG[SI];if(c){c.t='si37';c.ti='Salary Item'}const g=CFG[SIG];if(g)g.ti='Salary Item Group';
+ const f=c&&c.F.find(x=>x.k==='kode_grup_komponen_gaji');if(f){f.l='Salary Item Group';f.req=true}})();
+V.si37=route=>{const P=pst(route),tab=P.sit||'Income Template',q=(P.q||'').toLowerCase(),R=refRows(SI).filter(k=>!q||(k.kode+' '+k.nama).toLowerCase().includes(q));
+ const nav='<nav class="card bws-n"><div class="bws-h">Tasks</div>'+[['item','Salary Item'],['grp','Salary Item Group']].map(x=>'<button class="bws-i'+((P.sik||'item')===x[0]?' on':'')+'" data-act="sik37" data-id="'+x[0]+'">'+x[1]+'</button>').join('')+'<div class="bws-h">Display</div><button class="bws-i'+(P.sik==='list'?' on':'')+'" data-act="sik37" data-id="list">Salary Item List</button></nav>';
+ let body;const k=P.sik||'item';
+ if(k==='grp')body=vList(SIG);
+ else if(k==='list'){const G=refRows(SIG);body=card('Salary Item List','items under their group (the groups are the columns of Rekap / Detail Upah)',tbl(['Item Code','Item Name','Item Type','Method','Active'],G.concat([{kode:'',nama:'No group'}]).flatMap(g=>{const L_=R.filter(x=>(x.kode_grup_komponen_gaji||'')===g.kode);return L_.length?['<tr class="kg-g"><td colspan="5"><b>'+esc(g.nama)+'</b> <span class="mut small">'+esc(g.kode)+(g.rpt_type?' · report column: '+esc(g.rpt_type):'')+'</span> <span class="chip">'+L_.length+'</span></td></tr>'].concat(L_.map(x=>'<tr class="clk" data-act="bwsedit" data-r="'+SI+'" data-id="'+x.id+'"><td style="padding-left:28px" class="mut">'+esc(x.kode)+'</td><td>'+esc(x.nama)+'</td><td>'+esc(tplCat37(x.kode))+'</td><td>'+esc(x.metode||'')+'</td><td>'+chipFor(x.aktif||'Active')+'</td></tr>')):[]})))}
+ else{const L_=R.filter(x=>tplCat37(x.kode)===tab);body='<div class="seg" style="margin-bottom:12px">'+TCATS37.map(c=>'<button class="'+(tab===c?'on':'')+'" data-act="sit37" data-id="'+c+'">'+c+' ('+R.filter(x=>tplCat37(x.kode)===c).length+')</button>').join('')+'</div>'+
+  card(tab,L_.length+' item(s) · click a row to edit',tbl(['Item Code','Item Name','Group Name','Method','Active','Last Update','Updated by'],L_.map(x=>'<tr class="clk" data-act="bwsedit" data-r="'+SI+'" data-id="'+x.id+'"><td class="mut">'+esc(x.kode)+'</td><td><b style="font-weight:600">'+esc(x.nama)+'</b></td><td>'+esc(nmOf(SIG,x.kode_grup_komponen_gaji)||'—')+'</td><td>'+esc(x.metode||'')+'</td><td>'+chipFor(x.aktif||'Active')+'</td><td class="small mut">'+esc(String(x.updated_at||x.created_at||'').slice(0,16))+'</td><td class="small mut">'+esc(x.updated_by||x.created_by||'')+'</td></tr>')),
+   '<label class="sin">'+ic('srch',16)+'<input id="pq" data-r="'+route+'" value="'+esc(P.q||'')+'" placeholder="Search item…" aria-label="Search"></label>'+B('New','sinew37',{sm:1,p:1,i:'plus'}))}
+ return ph('Salary Item','Define the Salary Item Groups first, then the salary items; each item belongs to one group. Tax treatment is set in PPh 21 › PPh 21 Template.')+'<div class="bws">'+nav+'<div class="bws-b">'+body+'</div></div>'};
+ACT.sik37=id=>{pst(SI).sik=id;render()};ACT.sit37=id=>{pst(SI).sit=id;render()};ACT.sinew37=()=>openDrawer(SI);

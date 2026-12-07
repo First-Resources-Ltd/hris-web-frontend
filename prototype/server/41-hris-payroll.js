@@ -1,0 +1,226 @@
+/* ===== Payroll, THR, PPh21 Final and the reports with the server =====
+ * Only in the module mode of port 3200, after 39-hris-server.js (the temporary UAT mode does not use this file). The
+ * server calculates, checks and saves everything; these pages only show its answers. */
+const SRVX={},XP={};
+const xp=r=>XP[r]||(XP[r]={st:'',pg:1,q:'',f:'',sel:new Set()});
+/* reads the data of a page once; a change or "Reload" reads it again */
+function xLoad(r,work){const P=xp(r);if(P.st)return P.st==='ok';P.st='wait';work(P).then(()=>{P.st='ok'},e=>{P.st='err';P.err=e.message}).then(()=>{if(S.v===r&&!S.modal)render()});return false}
+const xAgain=r=>{const P=xp(r);P.st='';render()};
+const xWait=(r,title,sub)=>{const P=xp(r);return ph(title,sub||'')+(P.st==='err'?'<div class="banner" role="alert">'+ic('alert',18)+'<span>'+esc(P.err||'')+'</span></div>'+B('Try again','xagain',{id:r}):'<div class="card empty" role="status">Loading from the server…</div>')};
+ACT.xagain=xAgain;
+/* one change; the page is read again, also after an error, because the data can be newer */
+function xDo(r,text,work,done){S.modal=null;render();return srvWork(text,async()=>{let msg='',bad='';try{msg=done(await work())}catch(e){const k=Object.keys(e.errors||{})[0];bad=k?k+': '+[].concat(e.errors[k])[0]:e.message}return ()=>{xp(r).sel=new Set();xAgain(r);if(bad)srvInfo('Not saved',[bad]);else toast(esc(msg))}}).then(f=>f&&f())}
+const xAmt=v=>'<span class="num">'+rp(+v||0)+'</span>';
+const xTable=(H,R,empty)=>'<div class="tw"><table><thead><tr>'+H.map(h=>'<th'+(h[1]?' class="r"':'')+'>'+h[0]+'</th>').join('')+'</tr></thead><tbody>'+(R.join('')||'<tr><td colspan="'+H.length+'" class="empty">'+esc(empty||'No data.')+'</td></tr>')+'</tbody></table></div>';
+const xBtn=(r,b)=>{const M=SRV.me&&SRV.me.menus;return M===null||((M||{})[r]||[]).includes(b)};
+const xToday=()=>{const d=new Date(),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
+
+/* ---------- Monthly Salary and THR ---------- */
+const XPAY={'/payroll_process':['Salary','Monthly Salary'],'/bonus_thr':['THR','THR & Bonus']},XSIZE=100;
+/* the status filter of a list: Active by default, or Inactive, or All (the user, 05-12-2026) */
+const xStSel=(chg,r,v)=>'<select data-chg="'+chg+'" data-r="'+esc(r)+'" aria-label="Status" style="width:auto">'+[['Active','Status: Active'],['Inactive','Status: Inactive'],['','Status: All']].map(o=>'<option value="'+o[0]+'"'+((v||'')===o[0]?' selected':'')+'>'+o[1]+'</option>').join('')+'</select>';
+const xStRows=(rows,v)=>v?(rows||[]).filter(x=>(x.status||x.aktif||'Active')===v):(rows||[]);
+CHG.xusf=el=>{xp(el.dataset.r).usf=el.value};CHG.xgsf=el=>{xp(el.dataset.r).gsf=el.value};CHG.xlsf=el=>{xp(el.dataset.r).sf=el.value};
+const xlSf=()=>{const P=xp('/labor_cost_setup');if(P.sf===undefined)P.sf='Active';return P.sf};
+async function xPayLoad(r,P){const [type]=XPAY[r];P.runs=await sapi('GET','payroll/runs?type='+type);if(type==='THR')P.setup=(await sapi('GET','modules/records?collection=%2Fthr_setup&status=Active&limit=200').catch(()=>({rows:[]}))).rows;
+ P.per=P.per||(P.runs[0]?P.runs[0].period:xToday().slice(0,7));const A=P.runs.filter(x=>x.period===P.per);if(!A.some(x=>x.id===P.run))P.run=A.length?A[0].id:0;
+ P.res=P.run?await sapi('GET','payroll/runs/'+P.run+'/results?limit='+(P.ps||25)+'&page='+P.pg+(P.q?'&search='+encodeURIComponent(P.q):'')+(P.f?'&status='+P.f:'')):{total:0,rows:[]}}
+function xPay(r){const P=xp(r),[type,title]=XPAY[r],sub='The server calculates. 1 Generate → 2 Post → 3 Transfer → 4 Payment → bank file.';if(!xLoad(r,p=>xPayLoad(r,p)))return xWait(r,title,sub);
+ const run=P.runs.find(x=>x.id===P.run),open=!run||(!run.is_historical&&['Processed','Posted'].includes(run.status)),b=(l,a,on,o)=>B(l,'xpay',Object.assign({sm:1,r,id:a,dis:!on},o||{}));
+ const all=run&&run.posted===run.employees&&run.employees>0,U=type==='THR'?'':' Upah',n=P.sel.size,may=x=>xBtn(r,x);
+ const head='<div class="card tbar" style="margin-bottom:16px"><div class="row" style="gap:10px;flex-wrap:wrap"><label class="row small" style="gap:6px">Month<input type="month" data-chg="xpper" data-r="'+r+'" value="'+esc(P.per)+'" style="width:170px"></label>'+
+  (type==='THR'?'<select data-chg="xprun" data-r="'+r+'" aria-label="THR type" style="width:auto">'+(P.runs.filter(x=>x.period===P.per).map(x=>'<option value="'+x.id+'"'+(x.id===P.run?' selected':'')+'>'+esc(x.code||'THR')+'</option>').join('')||'<option value="">No THR in this month</option>')+'</select>':'')+
+  (run?chipFor(run.status)+'<span class="mut small">'+run.posted+' of '+run.employees+' posted'+(n?' · '+n+' selected':'')+(run.transfer_date?' · transfer'+U+' '+esc(dfmt(run.transfer_date)):'')+(run.payment_date?' · paid'+U+' '+esc(dfmt(run.payment_date)):'')+(run.nu_transfer_date?' · transfer Non Upah '+esc(dfmt(run.nu_transfer_date)):'')+(run.nu_payment_date?' · paid Non Upah '+esc(dfmt(run.nu_payment_date)):'')+'</span>':'<span class="mut small">Not generated yet</span>')+'</div>'+
+  '<div class="row" style="gap:6px;flex-wrap:wrap">'+(run&&!open?'':b('Generate','generate',open&&may('Add')&&!all,{p:1,i:'play'}))+(run?b(n?'Post selected':'Post all','post',open&&may('Post')&&run.posted<run.employees,{i:'lock'})+b(n?'Unpost selected':'Unpost all','unpost',open&&may('Unpost')&&run.posted>0,{i:'undo'})+b(n?'Ungenerate selected':'Ungenerate all','ungenerate',open&&may('Unpost')&&run.posted<run.employees,{i:'x'})+
+   (run.status==='Transferred'?b('Confirm payment'+U,'pay',may('Post'),{i:'check'})+b('Cancel transfer'+U,'cancel-transfer',may('Unpost')&&!run.nu_transfer_date,{i:'undo'}):run.status==='Paid'?b('Bank file'+U,'bank',may('Export'),{i:'dl'})+b('Cancel payment'+U,'cancel-payment',may('Unpost')&&!run.is_historical&&!run.nu_transfer_date,{i:'undo'}):b('Prepare transfer'+U,'transfer',open&&all&&may('Post'),{i:'dl'}))+
+   (U&&['Transferred','Paid'].includes(run.status)?(!run.nu_transfer_date?b('Prepare transfer Non Upah','transfer~nu',may('Post')&&!run.is_historical,{i:'dl'}):!run.nu_payment_date?b('Confirm payment Non Upah','pay~nu',may('Post'),{i:'check'})+b('Cancel transfer Non Upah','cancel-transfer~nu',may('Unpost'),{i:'undo'}):b('Bank file Non Upah','bank~nu',may('Export'),{i:'dl'})+b('Cancel payment Non Upah','cancel-payment~nu',may('Unpost')&&!run.is_historical,{i:'undo'})):''):'')+B('Reload','xagain',{sm:1,id:r})+'</div></div>';
+ const pages=Math.max(1,Math.ceil(P.res.total/(P.ps||25))),ck=open;
+ return ph(title,sub)+head+'<section class="card" style="overflow:hidden"><div class="tbar"><input id="xpq" data-chg="xpq" data-r="'+r+'" value="'+esc(P.q)+'" placeholder="Search employee, then Enter" aria-label="Search employee" style="max-width:280px"><select data-chg="xpf" data-r="'+r+'" aria-label="Status" style="width:auto"><option value="">All</option>'+['Processed','Posted'].map(x=>'<option'+(P.f===x?' selected':'')+'>'+x+'</option>').join('')+'</select></div>'+
+  xTable([['<span class="mut small">Select</span>'],['Employee ID'],['Name'],['Join Date'],['Termination Date'],['Company'],['Organization'],['Job Title'],['Level'],['Location'],['Gross',1],['PPh 21',1],[type==='THR'?'Paid':'Take home pay',1],['Status'],['']],P.res.rows.map(x=>'<tr><td>'+(ck?'<input type="checkbox" data-chg="xpsel" data-r="'+r+'" data-id="'+x.employee_id+'" aria-label="Select '+esc(x.full_name)+'"'+(P.sel.has(x.employee_id)?' checked':'')+'>':'')+'</td><td class="mut">'+esc(x.employee_no)+'</td><td><b style="font-weight:600">'+esc(x.full_name)+'</b></td><td class="small">'+esc(dfmt(x.join_date||''))+'</td><td class="small">'+esc(dfmt(x.resign_date||''))+'</td><td>'+esc(x.company_code||'')+'</td><td>'+esc(nmOf('/department',x.department_code)||x.department_code||'')+'</td><td class="small">'+esc(nmOf('/posisi',x.job_title_code)||x.job_title_code||'')+'</td><td>'+esc(x.job_level_code||'')+'</td><td class="small">'+esc(nmOf('/lokasi',x.location_code)||x.location_code||'')+'</td><td class="r">'+xAmt(x.gross)+'</td><td class="r">'+xAmt(x.tax)+'</td><td class="r"><b>'+xAmt(x.net)+'</b></td><td>'+chipFor(x.status)+'</td><td><button class="icb" data-act="xslip" data-r="'+r+'" data-id="'+x.id+'" aria-label="Details of '+esc(x.full_name)+'">'+ic('eye',16)+'</button></td></tr>'),run?'No employee matches.':'Click Generate to calculate this month.')+
+  '<div class="tbar"><span class="mut small row" style="gap:6px">Show <select data-chg="xpps" data-r="'+r+'" aria-label="Rows per page" style="width:auto">'+[10,25,50,100,250].map(n=>'<option'+((P.ps||25)===n?' selected':'')+'>'+n+'</option>').join('')+'</select> rows</span></div>'+(pages>1?'<div class="tbar">'+B('Previous','xppg',{sm:1,r,id:P.pg-1,dis:P.pg<2})+'<span class="mut small">Page '+P.pg+' of '+pages+' · '+P.res.total+' employees</span>'+B('Next','xppg',{sm:1,r,id:P.pg+1,dis:P.pg>=pages})+'</div>':'')+'</section>'}
+Object.keys(XPAY).forEach(r=>{SRVX[r]=xPay});
+Object.assign(CHG,{xpper:el=>{const P=xp(el.dataset.r);if(/^\d{4}-\d\d$/.test(el.value)){Object.assign(P,{per:el.value,run:0,pg:1,sel:new Set()});xAgain(el.dataset.r)}},xprun:el=>{Object.assign(xp(el.dataset.r),{run:+el.value,pg:1,sel:new Set()});xAgain(el.dataset.r)},
+ xpq:el=>{Object.assign(xp(el.dataset.r),{q:el.value.trim(),pg:1});xAgain(el.dataset.r)},xpf:el=>{Object.assign(xp(el.dataset.r),{f:el.value,pg:1});xAgain(el.dataset.r)},
+ xpsel:el=>{const s=xp(el.dataset.r).sel,k=+el.dataset.id;el.checked?s.add(k):s.delete(k);render()}});
+ACT.xppg=(id,b)=>{xp(b.dataset.r).pg=+id;xAgain(b.dataset.r)};
+const XASK={post:['Post','The server calculates these employees again with the newest data, and then posts them.'],unpost:['Unpost','The results go back to Processed. Posting calculates them again.'],ungenerate:['Ungenerate','These results are taken out of this payroll. Transactions and settings do not change.'],
+ 'cancel-transfer':['Cancel transfer','The prepared payments are canceled. After that, the results can be unposted.'],'cancel-payment':['Cancel payment','The payment goes back to a prepared transfer.']};
+ACT.xpay=(id,b)=>{const r=b.dataset.r,P=xp(r),[type]=XPAY[r],run=P.runs.find(x=>x.id===P.run);if(SRV.busy)return;
+ /* a monthly salary is paid in two parts: Upah (around the 25th) and Non Upah (around the 1st of the next month) */
+ const nu=id.endsWith('~nu');if(nu)id=id.slice(0,-3);const part=type==='THR'?'':nu?' Non Upah':' Upah';
+ const next1=p=>{const [y,m]=p.split('-').map(Number);return m===12?(y+1)+'-01-01':y+'-'+String(m+1).padStart(2,'0')+'-01'};
+ if(id==='generate'){const C=refRows('/perusahaan').map(c=>c.kode),T=P.setup||[];if(type==='THR'&&!T.length){srvInfo('THR type',['There is no active THR type that you can use. Add one in THR Setup first.']);return}
+  const done=run&&run.employees>0&&run.posted===run.employees;
+  openModal({k:'pmf',t:'Generate '+XPAY[r][1]+' '+pfmt(P.per),sub:'Posted employees are not changed.',fs:(type==='THR'?'THR Type*#code:sel='+T.map(x=>x.data.kode).join(',')+'|Cut-off Date*#cutoff:date|':'')+'Company*#co:sel=All companies,'+C.join(','),vals:{co:'All companies',code:xThrCode(P,T),cutoff:xThrCut(P,T)},act:'xgen',ctx:{r,C},ok:'Generate',i:'play'});return}
+ if(id==='transfer'||id==='pay'){const day=id==='pay'?(nu?run.nu_transfer_date:run.transfer_date)||xToday():type==='THR'?xToday():nu?next1(run.period):run.period+'-25';
+  openModal({k:'pmf',t:(id==='pay'?'Confirm payment':'Prepare transfer')+part,sub:(part?part.trim()+' of ':'')+run.employees+' employee(s), '+pfmt(run.period)+(nu?'. Only the employees with Non Upah income are paid.':part?'. Every deduction is taken from Upah.':''),fs:'Date*#date:date',vals:{date:String(day).slice(0,10)},act:'xpaydate',ctx:{r,id,nu},ok:id==='pay'?'Confirm':'Prepare',i:'check'});return}
+ if(id==='bank'){xDo(r,'Preparing the bank file…',()=>sapi('GET','payroll/runs/'+run.id+'/bank-file'+(nu?'?part=Non%20Upah':'')),R=>{offerCsv(type+part+' transfer '+run.period,toCsv(['Employee ID','Name','Method','Bank Code','Bank','Account No','Account Holder','Amount'],R.map(x=>[x.employee_no,x.full_name,x.method,x.bank_code||'',x.bank||'',x.account||'',x.account_holder||'',+x.amount])));const no=R.filter(x=>x.method==='No account').length;return R.length+' row(s).'+(no?' '+no+' employee(s) have no bank account.':'')});return}
+ const whole=id.startsWith('cancel'),n=P.sel.size;openModal({k:'confirm',t:XASK[id][0]+(whole?part:' '+(n?n+' selected employee(s)':'all employees'))+'?',b:XASK[id][1],ok:XASK[id][0],act:'xpayok',r,id,nu,d:id!=='post',i:id==='post'?'lock':'undo'})};
+/* Post, Unpost and Ungenerate of everyone go in parts of XPART employees, so a big payroll never waits too long; each
+ * part is saved on its own and the next part starts from the results that still have the old status */
+const XPART=200,XFROM={post:'Processed',unpost:'Posted',ungenerate:'Processed'};
+const xRun=(r,id,more)=>{const P=xp(r),run=P.runs.find(x=>x.id===P.run),sel=!id.includes('cancel')&&!['transfer','pay'].includes(id)&&P.sel.size?[...P.sel]:null;
+ if(sel||!(id in XFROM))return xDo(r,'Working on the server…',()=>sapi('POST','payroll/runs/'+run.id+'/'+id,Object.assign({version:run.version},sel?{employees:sel}:{},more)),x=>x.employees+' employee(s). Status: '+x.status+'.');
+ return xDo(r,'Working on the server…',async()=>{let n=0,v=run.version,last=null;for(let guard=0;guard<1000;guard++){const page=await sapi('GET','payroll/runs/'+run.id+'/results?limit='+XPART+'&page=1'+(XFROM[id]?'&status='+XFROM[id]:''));
+   if(!page.rows.length)break;srvBusy((id==='post'?'Posting':id==='unpost'?'Unposting':'Ungenerating')+'… '+n+' done, '+page.total+' to go');
+   last=await sapi('POST','payroll/runs/'+run.id+'/'+id,Object.assign({version:v,employees:page.rows.map(x=>x.employee_id)},more));v=last.version;n+=last.employees}
+  return {employees:n,status:last?last.status:run.status}},x=>x.employees+' employee(s). Status: '+x.status+'.')};
+ACT.xpayok=(id,b)=>{const M=S.modal||{};xRun(M.r||b.dataset.r,id,M.nu?{part:'Non Upah'}:undefined)};
+PMOK.xpaydate=(o,M)=>{xRun(M.ctx.r,M.ctx.id,Object.assign({date:o.date},M.ctx.nu?{part:'Non Upah'}:{}))};
+PMOK.xgen=(o,M)=>{const r=M.ctx.r,P=xp(r),[type]=XPAY[r],emp=String(o.emp||'').split(',').map(x=>x.trim()).filter(Boolean);
+ const body=Object.assign({type,period:P.per,companies:o.co==='All companies'?M.ctx.C:[o.co],limit:XPART},type==='THR'?{code:o.code,cutoff:o.cutoff}:{},emp.length?{employees:emp}:{});
+ xDo(r,'Calculating on the server…',async()=>{let n=0,x={next:0};do{x=await sapi('POST','payroll/generate',Object.assign({},body,{after:x.next}));n+=x.employees;srvBusy('Calculating… '+n+' employee(s) done')}while(x.next!=null);x.employees=n;return x},x=>{P.run=x.id;return x.employees+' employee(s) calculated.'})};
+ACT.xslip=(id,b)=>{const r=b.dataset.r,P=xp(r);srvWork('Loading…',()=>sapi('GET','payroll/runs/'+P.run+'/results/'+id).then(d=>()=>{const part=(t,K)=>{const L=d.slip.filter(x=>K.includes(x.kind));return L.length?'<h3 style="font-size:14px;margin:14px 0 6px">'+t+'</h3>'+xTable([['Code'],['Item'],['Amount',1]],L.map(x=>'<tr><td class="mut">'+esc(x.item)+'</td><td>'+esc(nmOf('/komponen_gaji',x.item)||x.item)+'</td><td class="r">'+xAmt(x.amount)+'</td></tr>')):''};
+  S.modal={k:'info',t:esc(d.full_name),w:720,b:'<div class="mut small">'+esc(d.employee_no)+' · revision '+d.revision+(d.totals.final?' · final tax ('+esc(d.totals.final.reason)+')':'')+'</div>'+part('Income',['Income'])+part('Deductions',['Deduction','Tax'])+part('Paid by the company',['Employer'])+'<div class="row jb" style="margin-top:14px"><b>Net</b><b>'+xAmt(d.net)+'</b></div>'};render()},e=>()=>srvInfo('Not opened',[e.message]))).then(f=>f&&f())};
+
+/* ---------- PPh21 Final ---------- */
+const XFIN='/pph_correction';
+SRVX[XFIN]=r=>{const P=xp(r),sub='Final tax of employees whose termination was posted after the payroll. Payroll, payments and THR do not change.';if(!xLoad(r,async p=>{p.cases=await sapi('GET','payroll/final/cases');p.done=await sapi('GET','payroll/final')}))return xWait(r,'PPh21 Final',sub);
+ const ok=P.cases.filter(c=>!c.why);return ph('PPh21 Final',sub)+'<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>To process ('+ok.length+')</b>'+B('Process selected','xfin',{sm:1,p:1,dis:!P.sel.size||!xBtn(r,'Post')})+B('Reload','xagain',{sm:1,id:r})+'</div>'+
+  xTable([[''],['Employee ID'],['Name'],['Resign date'],['Paid month'],['Note']],P.cases.map(c=>'<tr><td>'+(c.why?'':'<input type="checkbox" data-chg="xpsel" data-r="'+r+'" data-id="'+c.id+'" aria-label="Select '+esc(c.full_name)+'"'+(P.sel.has(c.id)?' checked':'')+'>')+'</td><td class="mut">'+esc(c.employee_no)+'</td><td>'+esc(c.full_name)+'</td><td>'+esc(dfmt(c.resign_date))+'</td><td>'+esc(pfmt(c.period))+'</td><td class="small">'+esc(c.why||'Ready')+'</td></tr>'))+'</section>'+
+  '<section class="card" style="overflow:hidden"><div class="tbar"><b>Results ('+P.done.length+')</b></div>'+xTable([['Employee ID'],['Name'],['Month'],['Method'],['PPh 21 before',1],['PPh 21 after',1],['Difference',1],['Note'],['']],P.done.map(x=>'<tr><td class="mut">'+esc(x.employee_no)+'</td><td>'+esc(x.full_name)+'</td><td>'+esc(pfmt(x.period))+'</td><td>'+esc(x.method+' · '+x.reason)+'</td><td class="r">'+xAmt(x.before.pph)+'</td><td class="r">'+xAmt(x.after.pph)+'</td><td class="r">'+xAmt(x.before.pph-x.after.pph)+'</td><td class="small">'+esc([x.outdated?'The paid data changed: cancel and process again':'',x.gap?'Check income before '+x.gap:''].filter(Boolean).join('. '))+'</td><td>'+B('Cancel','xfinx',{sm:1,id:x.id+'|'+x.version,dis:!xBtn(r,'Unpost')})+'</td></tr>'))+'</section>'};
+ACT.xfin=()=>openModal({k:'confirm',t:'Final PPh 21 of '+xp(XFIN).sel.size+' employee(s)?',b:'Payroll, payments and THR do not change. The figures before and after are saved.',ok:'Process',act:'xfinok',i:'check'});
+ACT.xfinok=()=>{const ids=[...xp(XFIN).sel];xDo(XFIN,'Calculating on the server…',()=>sapi('POST','payroll/final',{terminations:ids}),x=>x.length+' employee(s) processed.')};
+ACT.xfinx=id=>openModal({k:'confirm',t:'Cancel this PPh21 Final?',b:'Only this result is canceled. The employee can be processed again.',ok:'Cancel result',act:'xfinxok',id,d:1,i:'undo'});
+ACT.xfinxok=id=>{const [x,v]=String(id).split('|');xDo(XFIN,'Canceling…',()=>sapi('POST','payroll/final/'+x+'/cancel',{version:+v}),()=>'The result is canceled.')};
+
+/* ---------- reports: the same screens and formulas as port 3100, with the posted payroll of the server ---------- */
+const XREP=['/bpjs_tk_report','/bupot_bulanan','/bupot_a1','/thr_analysis','/report_final','/report_ter','/rpt_astek','/rpt_bpjs_kes','/rpt_jamsostek','/rpt_loan_memo','/rpt_loan_monthly','/rpt_nonupah','/rpt_pph_rekap','/rpt_upah','/salary_analysis','/salary_slip'];
+const XRP={menu:'',st:'',err:''};
+/* the other lists of a report are only on the screen while that report is open */
+function xPut(d){XRP.old=XRP.old||{};const keep=k=>{if(!(k in XRP.old))XRP.old[k]=JSON.stringify(DB[k])};Object.keys(d.lists||{}).forEach(k=>{keep(k);DB[k]=Object.values(d.lists[k]).map(r=>{const e=r.nik&&empAny(r.nik)||{},o=Object.assign({name:e.nama||'',nama:e.nama||''},r);
+  if(k==='/report_signatory')['prep','ack','appr'].forEach(z=>{o[z+'_name']=(empAny(o[z])||{}).nama||''});return k==='/report_category'?Object.assign(o,{name:undefined,nama:r.nama}):o});srvKeep(k)});
+ if(d.tax_numbers){const k=dsOf('/npwp_perusahaan');keep(k);(DB[k]||[]).forEach(x=>Object.assign(x,d.tax_numbers[x.id]||{}));srvKeep(k)}
+ if(d.basic){keep(SRVPDC);DB[SRVPDC].forEach(e=>{if(d.basic[e.nik]!=null)e.upah=d.basic[e.nik]});srvKeep(SRVPDC)}
+ const P=d.employees||{};if(Object.keys(P).length){keep(SRVPDC);keep('__x');DB[SRVPDC].forEach(e=>Object.assign(e,P[e.nik]||{}));DB.__x={};Object.keys(d.families||{}).forEach(n=>{DB.__x[n]=d.families[n]});SRV.xs={};srvKeep(SRVPDC)}}
+function xUnput(){const O=XRP.old;if(!O)return;XRP.old=null;Object.keys(O).forEach(k=>{if(O[k]===undefined)delete DB[k];else DB[k]=JSON.parse(O[k]);if(SRVWATCH(k)){if(DB[k]===undefined)delete SRV.snap[k];else srvKeep(k)}});if('__x' in O){SRV.emp={};SRV.xs={};DB.__x={}}}
+function xReport(r){if(XRP.menu===r&&XRP.st)return;xUnput();XRP.menu=r;XRP.st='wait';const y=+xToday().slice(0,4),q=(a,z)=>sapi('GET','reports/payroll?menu='+encodeURIComponent(r)+'&from='+a+'&to='+z);
+ /* the two years in parts of 3 months, 2 at a time: one large answer per year needed too much memory on the server (load test 03-12-2026) */
+ const parts=[];for(let k=0;k<8;k++){const a=y-1+(k>>2),m=(k&3)*3;parts.push([a+'-'+String(m+1).padStart(2,'0'),a+'-'+String(m+3).padStart(2,'0')])}
+ const pay=async()=>{const out=[];let i=0;await Promise.all([0,1].map(async()=>{while(i<parts.length){const k=i++;out[k]=await q(...parts[k])}}));return out};
+ Promise.all([pay(),sapi('GET','reports/data?menu='+encodeURIComponent(r))]).then(([D,data])=>{if(XRP.menu!==r)return;xPut(data);DB.payruns=D.flatMap(d=>d.payruns);DB.thr=D.flatMap(d=>d.thr);srvKeep('payruns');srvKeep('thr');if(typeof syncPeriod==='function')syncPeriod();XRP.st='ok'},e=>{XRP.st='err';XRP.err=e.message}).then(()=>{if(S.v===r)render()})}
+/* another page gets no payroll: each report has its own right */
+function xClear(){if(!XRP.menu)return;xUnput();XRP.menu=XRP.st='';DB.payruns=[];DB.thr=[];srvKeep('payruns');srvKeep('thr')}
+ACT.xrep=()=>{XRP.st='';render()};
+
+/* ---------- pages ---------- */
+const XPAGES=()=>Object.keys(SRVX).concat(XREP);
+const _page41=page;page=function(){const r=S.v;if(!SRV.me||!SRV.ready)return _page41.apply(this,arguments);
+ if(XREP.includes(r)){xReport(r);if(XRP.st!=='ok')return ph((IDX_R[r]||{}).l||'Report','')+(XRP.st==='err'?'<div class="banner" role="alert">'+esc(XRP.err)+'</div>'+B('Try again','xrep',{}):'<div class="card empty" role="status">Loading posted payroll from the server…</div>');const f=V[(CFG[r]||{}).t];return f?f(r):_page41.apply(this,arguments)}
+ xClear();return SRVX[r]&&canMenu(r)?SRVX[r](r):_page41.apply(this,arguments)};
+/* a page is read again when it is opened again */
+const _go41=go;go=function(r){if(r!==S.v&&SRVX[r])xp(r).st='';return _go41.apply(this,arguments)};
+XPAGES().forEach(r=>LIVE.add(r));
+
+/* ---------- Salary Payment: what was paid to whom, Upah and Non Upah apart (report of the user, 02-12-2026) ----------
+ * Read from the confirmed payments of the server (the bank file), so it shows the accounts that were really used. */
+addF('/perusahaan','Company Bank#kode_bank_perusahaan:ref=/bank|Company Account No#no_rek_perusahaan|Company Account Name#nama_rek_perusahaan','direktur');
+const XSP='/rpt_salary_payment';
+async function xSpLoad(P){P.runs=(await sapi('GET','payroll/runs?type=Salary')).filter(r=>r.status==='Paid'||r.nu_payment_date);
+ const run=P.runs.find(r=>r.period===P.per)||P.runs[0];P.per=run?run.period:'';P.part=P.part||'Upah';P.rows=[];
+ if(run&&(P.part==='Upah'?run.status==='Paid':run.nu_payment_date))P.rows=await sapi('GET','payroll/runs/'+run.id+'/bank-file'+(P.part==='Non Upah'?'?part=Non%20Upah':''))}
+const xSpAcct=t=>({TAB:'TABUNGAN',GIR:'GIRO',CASH:'CASH'})[t]||t||'';
+const xSpRow=(x,co)=>{const c=refFind('/perusahaan',x.company_code)||{},bank=refFind('/bank',c.kode_bank_perusahaan)||{};
+ return {no:x.employee_no,name:x.full_name,date:x.payment_date,amt:+x.amount||0,acc:x.account||'',holder:x.account_holder||'',bank:x.bank_code?(x.bank_code+' - '+(x.bank||'')):'',type:xSpAcct(x.account_type),
+  coAcc:c.no_rek_perusahaan||'',coName:c.nama_rek_perusahaan||c.nama||'',coBank:c.kode_bank_perusahaan?(c.kode_bank_perusahaan+' - '+(bank.nama||'')):'',part:x.part==='All'?'Upah':x.part,tpl:x.template||'',sk:x.decision_no||'',
+  title:x.job_title_code||'',titleN:nmOf('/posisi',x.job_title_code)||'',org:x.department_code||'',orgN:nmOf('/department',x.department_code)||'',lvl:x.job_level_code||'',lvlN:nmOf('/tingkat_jabatan',x.job_level_code)||'',
+  loc:x.location_code||'',locN:nmOf('/lokasi',x.location_code)||'',co:x.company_code||'',coN:nmOf('/perusahaan',x.company_code)||'',eff:x.decision_date,start:x.join_date,end:x.decision_end,upd:x.updated_at,by:x.updated_by||''}};
+SRVX[XSP]=r=>{const P=xp(r),title='Salary Payment',sub='Confirmed payments per employee and bank account. Upah and Non Upah are paid apart.';if(!xLoad(r,xSpLoad))return xWait(r,title,sub);
+ const R=(P.rows||[]).map(xSpRow),tot=R.reduce((a,x)=>a+x.amt,0),pers=[...new Set(P.runs.map(x=>x.period))];
+ return ph(title,sub,B('Download Excel','xspxl',{p:1,i:'dl',dis:!R.length}))+
+  '<div class="card tbar" style="gap:10px;margin-bottom:16px;flex-wrap:wrap"><label class="row small" style="gap:6px">Month<select data-chg="xspf" data-k="per" style="width:auto">'+(pers.map(p=>'<option value="'+p+'"'+(p===P.per?' selected':'')+'>'+esc(pfmt(p))+'</option>').join('')||'<option>No paid payroll yet</option>')+'</select></label>'+
+  '<select data-chg="xspf" data-k="part" aria-label="Payment part" style="width:auto">'+['Upah','Non Upah'].map(p=>'<option'+(p===P.part?' selected':'')+'>'+p+'</option>').join('')+'</select><span class="mut small">'+R.length+' employee(s) · '+rp(tot)+'</span></div>'+
+  '<section class="card" style="overflow:hidden">'+xTable([['Employee ID'],['Employee Name'],['Payment Date'],['Amount',1],['Account No.'],['Account Name'],['Bank'],['Account Type'],['Company Account'],['Organization'],['Location']],
+   R.map(x=>'<tr><td class="mut">'+esc(x.no)+'</td><td>'+esc(x.name)+'</td><td>'+esc(dfmt(x.date))+'</td><td class="r">'+xAmt(x.amt)+'</td><td class="num">'+esc(x.acc)+'</td><td>'+esc(x.holder)+'</td><td>'+esc(x.bank)+'</td><td>'+esc(x.type)+'</td><td class="small">'+esc(x.coAcc)+(x.coBank?'<div class="mut">'+esc(x.coBank)+'</div>':'')+'</td><td>'+esc(x.orgN)+'</td><td>'+esc(x.locN)+'</td></tr>'),
+   P.per?'The '+P.part+' payment of '+pfmt(P.per)+' is not confirmed yet.':'No paid payroll yet.')+'</section>'};
+CHG.xspf=el=>{const P=xp(XSP);P[el.dataset.k]=el.value;xAgain(XSP)};
+ACT.xspxl=()=>{const P=xp(XSP),R=(P.rows||[]).map(xSpRow);
+ const H=['Employee ID','Employee Name','Payment Date','Curr.','Amount','Adm. Fee','Account No.','Account Name','Bank','Account Type','Company Account No','Company Account Name','Company Account Bank','Additional Group','Salary Template','Decision No.','Job Title Code','Job Title Name','Organization Code','Organization Name','Job Level Code','Job Level Name','Location Code','Location Name','Company Code','Company Name','Effective Date','Start Date','End Date','Last Update','Updated By'];
+ const rows=[H].concat(R.map(x=>[xT(x.no),xT(x.name),xD(x.date),xT('IDR'),xN(x.amt),xN(0),xT(x.acc),xT(x.holder),xT(x.bank),xT(x.type),xT(x.coAcc),xT(x.coName),xT(x.coBank),xT(x.part),xT(x.tpl),xT(x.sk),xT(x.title),xT(x.titleN),xT(x.org),xT(x.orgN),xT(x.lvl),xT(x.lvlN),xT(x.loc),xT(x.locN),xT(x.co),xT(x.coN),xD(x.eff),xD(x.start),xD(x.end),xD(String(x.upd||'').slice(0,10)),xT(x.by)]));
+ saveXlsx(P.per.replace('-','')+' Salary Payment '+P.part,xlsxBook([{name:'Sheet',rows,opt:{widths:[13,28,12,6,14,9,18,24,26,13,18,28,26,14,14,20,12,24,18,24,10,22,10,20,10,30,12,12,12,12,16],freezeRow:1}}]))};
+
+/* ---------- Rekap & Detail Upah / Non Upah: the detail is shown per page, and Rekap and Detail are made into a PDF on a
+ * chosen paper, F4 by default (wish of the user, 02-12-2026): a whole detail on the screen is heavy and does not print */
+const XUPSZ=50,XPAPER={F4:'215mm 330mm',A4:'210mm 297mm',Legal:'216mm 356mm',Letter:'216mm 279mm'};
+const xUpKind=r=>r==='/rpt_nonupah'?'Non Upah':'Upah';
+const _upView41=upView;upView=function(route,kind){const P=pst(route);P.tab=P.tab||'rekap';let h;
+ if(P.tab!=='detail')h=_upView41(route,kind);
+ else{const D=upData(P,kind),rows=[];D.comps.forEach(c=>c.locs.forEach((l,li)=>l.emps.forEach((r,i)=>rows.push({c,l,r,i,li,endL:i===l.emps.length-1,endC:li===c.locs.length-1&&i===l.emps.length-1}))));
+  const pages=Math.max(1,Math.ceil(rows.length/XUPSZ));P.dpg=Math.min(Math.max(1,P.dpg||1),pages);const nc=upRptHead(D).reduce((a,x)=>a+x.sub.length,0);
+  const tot=(l,A)=>'<tr class="sub"><td></td><td colspan="5"><b>'+esc(l)+'</b></td>'+upLine(D,A).map(v=>'<td class="r num"><b>'+rpN(v)+'</b></td>').join('')+'</tr>';
+  let body='',pc=null,pl=null;rows.slice((P.dpg-1)*XUPSZ,P.dpg*XUPSZ).forEach(z=>{const more=z.li>0||z.i>0;
+   if(z.c!==pc){body+='<tr class="grp"><td></td><td colspan="'+(5+nc)+'"><b>Company Code + Name: '+esc(z.c.co+' - '+z.c.coName)+(more?' (continued)':'')+'</b></td></tr>';pc=z.c;pl=null}
+   if(z.l!==pl){body+='<tr class="grp"><td></td><td colspan="'+(5+nc)+'">Location Code + Name: '+esc(z.l.loc+' - '+z.l.locName)+(z.i>0?' (continued)':'')+'</td></tr>';pl=z.l}
+   const r=z.r;body+='<tr><td>'+(z.i+1)+'</td><td>'+esc(r.x.nik)+'</td><td>'+esc(r.x.nama)+'</td><td>'+esc(r.e.kode_tingkat_jabatan||'')+'</td><td>'+dmy31(r.x.tanggal_bergabung||r.e.tanggal_bergabung||'')+'</td><td>'+dmy31(r.x.tanggal_resign||r.e.tanggal_resign||'')+'</td>'+upLine(D,[r]).map(nCell).join('')+'</tr>';
+   if(z.endL)body+=tot('Total '+z.l.locName,z.l.emps);if(z.endC)body+=tot('TOTAL '+z.c.co+' - '+z.c.coName,z.c.locs.flatMap(l=>l.emps))});
+  /* the frame of the page (filters, header, total of all) without its rows, then this page's rows */
+  const _ud=upData;upData=function(){return Object.assign({},D,{comps:[]})};try{h=_upView41(route,kind)}finally{upData=_ud}
+  h=h.replace(/<tbody>[\s\S]*?<\/tbody>/,()=>'<tbody>'+(body||'<tr><td colspan="'+(6+nc)+'" class="mut">No posted payroll for this month.</td></tr>')+'</tbody>');
+  if(pages>1)h=h.replace('</table></div>',()=>'</table></div><div class="tbar" style="justify-content:flex-end;gap:8px"><span class="mut small">Page '+P.dpg+' of '+pages+' · '+XUPSZ+' employees per page</span>'+B('Previous','uppg',{sm:1,id:'-1',r:route,dis:P.dpg<=1})+B('Next','uppg',{sm:1,id:'1',r:route,dis:P.dpg>=pages})+'</div>')}
+ return h.replace('<span style="flex:1"></span>',()=>'<span style="flex:1"></span>'+B('PDF','uppdf',{i:'file',r:route}))};
+ACT.uppg=(id,b)=>{const P=pst(b.dataset.r);P.dpg=(P.dpg||1)+(+id);render()};
+const _uptab41=ACT.uptab;ACT.uptab=(id,b)=>{pst(b.dataset.r).dpg=1;return _uptab41(id,b)};
+ACT.uppdf=(id,b)=>{const r=b.dataset.r,P=pst(r);openModal({k:'pmf',t:'PDF '+(r==='/rpt_nonupah'?'Rekap & Detail Non Upah':'Rekap & Detail Upah'),
+ sub:'The print window opens: choose "Save as PDF" there. The paper below is sent to the printer; check it is the same in the print window.',
+ fs:'Paper*#paper:sel=F4,A4,Legal,Letter|Orientation*#ori:sel=Landscape,Portrait|Content*#what:sel=Rekap,Detail,Rekap + Detail',vals:{paper:'F4',ori:'Landscape',what:P.tab==='detail'?'Detail':'Rekap'},act:'uppdfgo',ctx:{r},ok:'Make PDF',i:'file'})};
+PMOK.uppdfgo=(o,M)=>{const r=M.ctx.r,P=pst(r),kind=xUpKind(r),was=P.tab;S.modal=null;render();
+ const tabs=o.what==='Rekap + Detail'?['rekap','detail']:[o.what.toLowerCase()];let html='';
+ try{tabs.forEach(t=>{P.tab=t;const h=_upView41(r,kind),i=h.indexOf('<section class="card"');html+='<div class="rp-page">'+(i>=0?h.slice(i):h)+'</div>'})}finally{P.tab=was}
+ let st=document.getElementById('xpaper');if(!st){st=document.createElement('style');st.id='xpaper';document.head.appendChild(st)}
+ st.textContent='@media print{@page{size:'+XPAPER[o.paper]+' '+o.ori.toLowerCase()+';margin:8mm}#rptprint table{font-size:7pt;border-collapse:collapse}#rptprint th,#rptprint td{padding:2px 4px}#rptprint thead{display:table-header-group}#rptprint .tw{overflow:visible}}';
+ rptPrint(html)};
+
+/* ---------- Monthly Salary in three tabs (the user, 03-12-2026): Generate = employees of the month not calculated yet;
+ * Processed = the results; Message Error = who failed in the last Generate and why. Generate is off when nobody is left;
+ * after posting, Salary Analysis opens the month for checking. ---------- */
+const _xPayLoad41t=xPayLoad;xPayLoad=async function(r,P){await _xPayLoad41t.apply(this,arguments);if(XPAY[r][0]!=='Salary')return;
+ try{P.cand=await sapi('GET','payroll/candidates?period='+P.per)}catch(e){P.cand=null}P.csel=P.csel||new Set();P.errs=P.errs||[]};
+const _xPay41t=xPay;xPay=function(r){let h=_xPay41t.apply(this,arguments);const P=xp(r);if(XPAY[r][0]!=='Salary'||P.st!=='ok')return h;
+ const run=P.runs.find(x=>x.id===P.run),C=P.cand||[],nE=(P.errs||[]).length,vt=P.vt||(run&&run.employees?'proc':'gen');P.vt=vt;
+ /* one Generate button, at the top (the user, 04-12-2026): the ticked employees of the Generate tab, or all of them; off when
+  * nobody is left to calculate */
+ const open41=!run||(!run.is_historical&&['Processed','Posted'].includes(run.status)),on41=open41&&xBtn(r,'Add')&&(P.cand?C.length>0:!(run&&run.posted===run.employees&&run.employees>0));
+ h=h.replace(/<button[^>]*data-id="generate"[^>]*>[\s\S]*?<\/button>/,()=>B(P.csel.size?'Generate selected ('+P.csel.size+')':'Generate','xpay',{sm:1,p:1,i:'play',r,id:'generate',dis:!on41}));
+ if(P.cand&&!C.length)h=h.replace(/(<button[^>]*data-id="generate"[^>]*)>/,'$1 title="Every employee of this month is calculated">');
+ /* a payroll without results is not generated yet */
+ if(run&&!run.employees)h=h.replace(chipFor(run.status),'').replace('<span class="mut small">0 of 0 posted','<span class="mut small">Not generated yet');
+ /* Salary Analysis for checking, once something is posted */
+ if(run&&run.posted>0)h=h.replace(/<button[^>]*data-act="xagain"/,m=>B('Salary Analysis','xpsa',{sm:1,i:'chart',r})+m);
+ /* select all on the page */
+ h=h.replace('<th><span class="mut small">Select</span></th>',()=>'<th><input type="checkbox" data-chg="xpselall" data-r="'+r+'" aria-label="Select all on this page"'+((P.res.rows||[]).length&&(P.res.rows||[]).every(x=>P.sel.has(x.employee_id))?' checked':'')+'></th>');
+ const tab=(k,l,n)=>'<button role="tab" aria-selected="'+(vt===k)+'" class="'+(vt===k?'on':'')+'" data-act="xpvt" data-r="'+r+'" data-id="'+k+'">'+esc(l)+'<span class="n">'+n+'</span></button>';
+ const tabs='<div class="tabs" role="tablist" style="padding:0 16px">'+tab('gen','Generate',C.length)+tab('proc','Processed',run?run.employees:0)+tab('err','Message Error',nE)+'</div>';
+ const i=h.indexOf('<section class="card" style="overflow:hidden">');if(i<0)return h;const head=h.slice(0,i),body=h.slice(i);
+ if(vt==='proc')return head+body.replace('<section class="card" style="overflow:hidden">',()=>'<section class="card" style="overflow:hidden">'+tabs);
+ const sec=inner=>head+'<section class="card" style="overflow:hidden">'+tabs+inner+'</section>';
+ if(vt==='err')return sec(xTable([['Employee ID'],['Name'],['Message']],(P.errs||[]).map(x=>{const e=(DB[SRVPDC]||[]).find(y=>String(y.nik)===String(x.employee_no))||{};return '<tr><td class="mut">'+esc(x.employee_no)+'</td><td>'+esc(e.nama||'')+'</td><td>'+esc(x.message)+'</td></tr>'}),'No error in the last Generate.'));
+ const all=C.length&&C.every(x=>P.csel.has(x.employee_no));
+ return sec('<div class="tbar"><span class="mut small">'+C.length+' employee(s) of '+esc(pfmt(P.per))+' are not calculated yet'+(P.csel.size?' · '+P.csel.size+' selected':'')+'</span><span class="mut small">Tick employees to generate only them, then click Generate at the top.</span></div>'+
+  xTable([['<input type="checkbox" data-chg="xpcall" data-r="'+r+'" aria-label="Select all"'+(all?' checked':'')+'>'],['Employee ID'],['Name'],['Join Date'],['Termination Date'],['Company'],['Organization'],['Job Title'],['Level'],['Location']],
+   C.map(x=>'<tr><td><input type="checkbox" data-chg="xpcsel" data-r="'+r+'" data-id="'+esc(x.employee_no)+'"'+(P.csel.has(x.employee_no)?' checked':'')+'></td><td class="mut">'+esc(x.employee_no)+'</td><td><b style="font-weight:600">'+esc(x.full_name)+'</b></td><td class="small">'+esc(dfmt(x.join_date||''))+'</td><td class="small">'+esc(dfmt(x.resign_date||''))+'</td><td>'+esc(x.company_code||'')+'</td><td>'+esc(nmOf('/department',x.department_code)||x.department_code||'')+'</td><td class="small">'+esc(nmOf('/posisi',x.job_title_code)||x.job_title_code||'')+'</td><td>'+esc(x.job_level_code||'')+'</td><td class="small">'+esc(nmOf('/lokasi',x.location_code)||x.location_code||'')+'</td></tr>'),'Every employee of this month is calculated.'))};
+SRVX['/payroll_process']=xPay;
+ACT.xpvt=(id,b)=>{xp(b.dataset.r).vt=id;render()};
+ACT.xpsa=(id,b)=>{const P=xp(b.dataset.r);const Q=pst('/salary_analysis');Q.per=P.per;go('/salary_analysis')};
+Object.assign(CHG,{xpselall:el=>{const P=xp(el.dataset.r);(P.res.rows||[]).forEach(x=>{if(el.checked)P.sel.add(x.employee_id);else P.sel.delete(x.employee_id)});render()},
+ xpcsel:el=>{const P=xp(el.dataset.r);if(el.checked)P.csel.add(el.dataset.id);else P.csel.delete(el.dataset.id);render()},
+ xpcall:el=>{const P=xp(el.dataset.r);(P.cand||[]).forEach(x=>{if(el.checked)P.csel.add(x.employee_no);else P.csel.delete(x.employee_no)});render()}});
+/* Generate: the selected employees of the Generate tab, the errors kept for Message Error */
+PMOK.xgen=(o,M)=>{const r=M.ctx.r,P=xp(r),[type]=XPAY[r],emp=type==='Salary'&&P.csel&&P.csel.size?[...P.csel]:[];
+ const body=Object.assign({type,period:P.per,companies:o.co==='All companies'?M.ctx.C:[o.co],limit:XPART},type==='THR'?{code:o.code,cutoff:o.cutoff}:{},emp.length?{employees:emp}:{});
+ xDo(r,'Calculating on the server…',async()=>{let n=0,x={next:0};const errs=[];do{x=await sapi('POST','payroll/generate',Object.assign({},body,{after:x.next}));n+=x.employees;(x.errors||[]).forEach(e=>errs.push(e));srvBusy('Calculating…')}while(x.next!=null);x.employees=n;x.errs=errs;return x},
+  x=>{P.run=x.id;P.errs=x.errs||[];P.csel=new Set();P.vt=P.errs.length?'err':'proc';return x.employees+' employee(s) calculated.'+(P.errs.length?' '+P.errs.length+' failed: see Message Error.':'')})};
+CHG.xpps=el=>{Object.assign(xp(el.dataset.r),{ps:+el.value||25,pg:1});xAgain(el.dataset.r)};
+/* Post / Unpost / Ungenerate selected are off when no selected employee is in the status the action needs
+ * (the user, 03-12-2026: an unposted employee left Unpost selected active). */
+const _xPayLoad41s=xPayLoad;xPayLoad=async function(r,P){await _xPayLoad41s.apply(this,arguments);P.sst=P.sst||{};((P.res||{}).rows||[]).forEach(x=>{P.sst[x.employee_id]=x.status})};
+const _xPay41s=xPay;xPay=function(r){let h=_xPay41s.apply(this,arguments);const P=xp(r);if(P.st!=='ok'||!P.sel||!P.sel.size)return h;
+ const S=[...P.sel].map(k=>(P.sst||{})[k]),has=s=>S.some(x=>x===s),off=(a,t)=>{h=h.replace(new RegExp('<button([^>]*data-act="xpay"[^>]*data-id="'+a+'"[^>]*)>'),(m,g)=>'<button'+g.replace(/\sdisabled(="[^"]*")?/,'')+' disabled title="'+t+'">')};
+ if(!has('Processed')){off('post','None of the selected employees is waiting to be posted');off('ungenerate','Only a calculated, not posted employee can be ungenerated')}
+ if(!has('Posted'))off('unpost','None of the selected employees is posted');return h};
+SRVX['/payroll_process']=xPay;
+
+/* One THR name serves every year, as in Blue: the cut-off date is given at Generate, not in THR Setup (the user, 04-12-2026).
+ * The default is the date of this THR already calculated in this month, else the date of an old THR name of the same year. */
+function xThrCode(P,T){const run=(P.runs||[]).find(x=>x.id===P.run&&x.period===P.per);return run&&T.some(t=>t.data.kode===run.code)?run.code:T[0]?T[0].data.kode:''}
+function xThrCut(P,T){const code=xThrCode(P,T),run=(P.runs||[]).find(x=>x.period===P.per&&x.code===code),t=T.find(x=>x.data.kode===code),old=String((t&&t.data.cutoff)||'');
+ return run&&run.cutoff_date?String(run.cutoff_date).slice(0,10):old.slice(0,4)===String(P.per).slice(0,4)?old.slice(0,10):''}
