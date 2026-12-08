@@ -17,7 +17,8 @@ function neData(r,nh,old){const T=Object.assign({},(nh||{}).tax||{}),yn=v=>v===t
  Object.keys(NEP).forEach(k=>{d.profile[NEP[k]]=neS(r[k])});const p=d.profile;p.recruitment_type=p.recruitment_type||'New Hire';p.is_foreign_worker=yn(r.tenaga_asing);p.is_fresh_graduate=yn(r.is_fresh_graduate);
  if(r.same_addr==='Yes')p.domicile_address=p.id_card_address;if(p.recruitment_type!=='Rehire')p.previous_employee_no='';
  Object.keys(NEQ).forEach(q=>{const [a,k]=q.split('.'),f=NEQ[q],v=f.startsWith('tax.')?T[f.slice(4)]:r[f];d[a]=d[a]||{};if(!neMask(v))d[a][k]=neS(v)});
- d.bpjs_health.is_member=d.bpjs_health.is_member==='No'?'No':'Yes';d.bank.account_type=r.nh_acc||(nh||{}).acc||'TAB';let A={};try{A=JSON.parse(r.allow||'{}')||{}}catch(e){}
+ d.bpjs_health.is_member=d.bpjs_health.is_member==='No'?'No':'Yes';/* no bank and no account number: no account type either; the server asks for the bank only when there is an account (TAB) */
+ d.bank.account_type=r.nh_acc||(nh||{}).acc||(d.bank.bank_code||d.bank.account?'TAB':'');let A={};try{A=JSON.parse(r.allow||'{}')||{}}catch(e){}
  d.salary.salary_items=JSON.stringify(Object.keys(A).reduce((o,k)=>{if(+A[k]>0)o[k]=String(A[k]);return o},{}));
  /* a card keeps its number on the server when the masked number did not change */
  const free=(was.id_card||[]).slice();let cards=neJ(r.idcards);if(!cards.length&&r.no_ktp)cards=[{tipe:r.id_type||'KTP',no:r.no_ktp,exp:r.ktp_valid,seumur:r.ktp_valid?'No':'Yes'}];
@@ -27,13 +28,13 @@ function neData(r,nh,old){const T=Object.assign({},(nh||{}).tax||{}),yn=v=>v===t
  d.lists.job_experience=neJ(r.experience).filter(x=>x.pers).map(x=>nePick(x,['pers','jab','mulai','akhir','alasan']));
  d.lists.emergency=(r.emg_name?[{nama:neS(r.emg_name),rel:neS(r.emg_rel),telp:neS(r.emg_phone)}]:[]).concat(((nh||{}).emg||[]).map(x=>nePick(x,['nama','rel','telp'])));return d}
 function neRow(x){const r={id:x.id,status:x.status,nama:x.subject_name,nik_manual:x.number||x.employee_no||'',tanggal_bergabung:x.transaction_date,tipe_rekrut:x.reason_code,kode_perusahaan:x.company_code,kode_department:x.department_code,kode_lokasi_fisik:x.location_code,
-  kode_tingkat_jabatan:x.job_level_code,created_at:srvTime(x.created_at),created_by:x.created_by_name||'',approved_at:srvTime(x.approved_at),posted_at:srvTime(x.posted_at),canceled_reason:x.cancel_reason||'',__v:x.version,__hist:x.is_historical,__crit:x.criteria_items||null},d=x.data;
+  kode_tingkat_jabatan:x.job_level_code,created_at:srvTime(x.created_at),created_by:x.created_by_name||'',approved_by:x.approved_by_name||'',posted_by:x.posted_by_name||'',approved_at:srvTime(x.approved_at),posted_at:srvTime(x.posted_at),canceled_reason:x.cancel_reason||'',__v:x.version,__hist:x.is_historical,__crit:x.criteria_items||null},d=x.data;
  if(d){const T={};Object.keys(NEP).forEach(k=>{if((d.profile||{})[NEP[k]]!=null)r[k]=d.profile[NEP[k]]});Object.keys(NEQ).forEach(q=>{const [a,k]=q.split('.'),v=neS((d[a]||{})[k]),f=NEQ[q];if(f.startsWith('tax.'))T[f.slice(4)]=v;else r[f]=v});
   const L_=d.lists||{},J=(k,f)=>JSON.stringify((L_[k]||[]).map(f)),m=(L_.emergency||[]);r.allow=(d.salary||{}).salary_items||'{}';r.same_addr='No';
   r.idcards=J('id_card',c=>Object.assign(nePick(c,['tipe','no','penerbit','terbit','seumur','exp']),/ktp/i.test(c.tipe)?{alamat:neS(d.profile.id_card_address)}:{}));r.family=J('family',z=>nePick(z,['rel','nama','jk','tgl','tanggungan']));
   r.education=J('education',z=>Object.assign(nePick(z,['jenjang','jurusan','inst','lulus','ipk']),{mulai:neS(z.mulai_th),terakhir:z.terakhir==='Yes'}));r.experience=J('job_experience',z=>nePick(z,['pers','jab','mulai','akhir','alasan']));
   if(m[0])Object.assign(r,{emg_name:m[0].nama,emg_rel:m[0].rel,emg_phone:m[0].telp});const c=(L_.id_card||[])[0]||{};Object.assign(r,{id_type:c.tipe||'',no_ktp:c.no||'',ktp_valid:c.exp||''});
-  Object.keys(NETF).forEach(k=>{r[k]=T[NETF[k]]||''});r.nh_acc=(d.bank||{}).account_type||'TAB';r.__nh={tax:T,acc:(d.bank||{}).account_type||'TAB',emg:m.slice(1),fam:(L_.family||[]).filter(z=>z.hidup==='No').map(z=>({nama:z.nama,hidup:'No'}))};r.__srv=d}
+  Object.keys(NETF).forEach(k=>{r[k]=T[NETF[k]]||''});r.nh_acc=(d.bank||{}).account_type||'';r.__nh={tax:T,acc:(d.bank||{}).account_type||'',emg:m.slice(1),fam:(L_.family||[]).filter(z=>z.hidup==='No').map(z=>({nama:z.nama,hidup:'No'}))};r.__srv=d}
  return srvNames(NEW,r)}
 /* where an error of the server is shown in the form */
 function neField(k){const p=k.split('.');if(p[0]==='data')p.shift();if(p[0]==='profile')return Object.keys(NEP).find(f=>NEP[f]===p[1])||p[1];if(p[0]==='lists')return NEL[p[1]]||p[1];if(p[1]==='salary_items')return 'allow';const f=NEQ[p[0]+'.'+p[1]]||'';return f&&!f.startsWith('tax.')?f:k}

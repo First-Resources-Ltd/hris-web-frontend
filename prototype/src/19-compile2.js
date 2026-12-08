@@ -114,7 +114,9 @@ const _drawer19=drawerHtml;drawerHtml=function(){let h=_drawer19();const D=S.dra
  if(D&&TRX[D.r]&&h.includes('id="frm"'))h=h.replace(/(<div class="df">[\s\S]*?)(<button[^>]*data-act="save")/,'$1'+B('Save as Draft','drsave',{i:'file'}).replace('<button','<button style="margin-right:auto"')+'$2');
  return h};
 document.addEventListener('click',e=>{const b=e.target.closest&&e.target.closest('[data-nesec]');if(b){const s=document.getElementById('nesec'+b.dataset.nesec);if(s)s.scrollIntoView({behavior:'smooth',block:'start'})}});
-ACT.nereview=()=>{const v=readForm();const groups=Object.entries(NE.sec),out=[];let gi=-1;NE.F.forEach(f=>{if(NE.sec[f.k]){gi++;out[gi]={t:NE.sec[f.k],ok:0,n:0,miss:[]}}if(!out[gi])return;if(['family','allow','nik_rehire'].includes(f.k))return;out[gi].n++;if(v[f.k]!==''&&v[f.k]!=null)out[gi].ok++;else if(f.req)out[gi].miss.push(en(f.l))});
+/* a list (family, identity cards, education, work experience) is kept as JSON: "[]" is empty, not filled */
+const neFilled=x=>{if(x===''||x==null)return false;if(typeof x==='string'&&/^\s*\[/.test(x)){try{return JSON.parse(x).length>0}catch(e){}}return Array.isArray(x)?x.length>0:true};
+ACT.nereview=()=>{const v=readForm();const groups=Object.entries(NE.sec),out=[];let gi=-1;NE.F.forEach(f=>{if(NE.sec[f.k]){gi++;out[gi]={t:NE.sec[f.k],ok:0,n:0,miss:[]}}if(!out[gi])return;if(['allow','nik_rehire'].includes(f.k))return;out[gi].n++;if(neFilled(v[f.k]))out[gi].ok++;else if(f.req)out[gi].miss.push(en(f.l))});
  S.drawer.vals=v;openModal({k:'info',w:560,t:'Review · '+esc(v.nama||'New Employee'),b:'<div class="nerv">'+out.map(g=>'<div class="nerv-r"><b>'+esc(g.t)+'</b><span class="chip'+(g.miss.length?' c-wa':' c-ok')+'">'+g.ok+' / '+g.n+' filled</span>'+(g.miss.length?'<div class="err small" style="width:100%">Required: '+g.miss.map(esc).join(', ')+'</div>':'')+'</div>').join('')+'</div><div class="row" style="justify-content:flex-end;gap:8px;margin-top:14px">'+B('Back to form','mclose')+'</div>'})};
 
 /* rehire: copy the former employee's data according to policy */

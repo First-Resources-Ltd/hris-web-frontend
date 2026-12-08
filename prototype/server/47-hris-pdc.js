@@ -167,3 +167,16 @@ const xSkPosted=async q=>(await srvAll('transactions?with_data=1&status=Posted&t
 const _srvProfile47s=srvProfile;srvProfile=async function(nik){const out=await _srvProfile47s.apply(this,arguments);const e=(DB[SRVPDC]||[]).find(x=>x.nik===nik);
  if(e&&SRV.ready&&!XPCNP['s'+nik]){XPCNP['s'+nik]=1;try{xSalSk(pmX(nik),e,await xSkPosted('&search='+encodeURIComponent(nik)));if(SRV.xs[nik]!==undefined)SRV.xs[nik]=JSON.stringify(pmX(nik));if(S.v===SRVPDC)render()}catch(_){delete XPCNP['s'+nik]}}return out};
 const _go47s=go;go=function(r){if(r===SRVPDC)Object.keys(XPCNP).filter(k=>k[0]==='s').forEach(k=>delete XPCNP[k]);return _go47s.apply(this,arguments)};
+
+/* ===== Award and Violation tabs of the Personal Data Center read the records of the employee from the server =====
+ * Before, they showed only what the Award or Violation list had read, and that list reads "To process" (In Progress and
+ * Approved): a posted award or violation never appeared in the Data Center (test 08-12-2026). The records of one employee
+ * are read once and again after 20 seconds, so an approval or posting made in the meantime shows. Cancelled ones are left out. */
+const XPDT={award:'/award_entry',violation:'/trn_pelanggaran'},XPDTR={},XPDTW={};
+const _secRows47h=secRows;secRows=function(s,nik){const route=XPDT[s&&s.id];if(!route||!SRV.ready||!nik)return _secRows47h.apply(this,arguments);
+ const k=route+'|'+nik,c=XPDTR[k];
+ if((!c||Date.now()-c.t>20000)&&!XPDTW[k]){XPDTW[k]=srvAll('transactions?with_data=1&type='+encodeURIComponent(route)+'&employee_no='+encodeURIComponent(nik))
+  .then(L=>{XPDTR[k]={t:Date.now(),rows:L.map(x=>srvTrx(route,x)).filter(r=>r.status!=='Canceled')}}).catch(()=>{XPDTR[k]={t:Date.now(),rows:[]}})
+  .finally(()=>{delete XPDTW[k];if(S.v===SRVPDC)render()})}
+ if(!c)return [];
+ const keep=DB[route];DB[route]=c.rows;try{return _secRows47h.apply(this,arguments)}finally{DB[route]=keep}};
