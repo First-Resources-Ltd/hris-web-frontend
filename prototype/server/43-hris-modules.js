@@ -265,3 +265,25 @@ const _page43n=page;page=function(){const r=S.v;
  if(SRV.ready&&S.auth&&/^\/policy_/.test(String(r))&&!XNUM.w&&Date.now()-XNUM.t>15000){XNUM.t=Date.now();
   XNUM.w=sapi('GET','policies/numbers').then(m=>{XNUM.m=m||{};xNumApply()}).catch(()=>{}).finally(()=>{XNUM.w=null;if(S.v===r)render()})}
  return _page43n.apply(this,arguments)};
+
+/* ===== Change log of Setup › Policy from the audit of the server (QA, 08-12-2026) =====
+ * Before, the change log was kept in the browser only: after a reload it said "No change yet. Default settings are in
+ * use." although the server had saved and audited the change. Now it is read from audit-logs (record "Policy <key>"),
+ * with the labels and tabs of the screen; without the right to the audit trail the browser log stays. */
+const XPLOG={};
+function xPolLogRows(P_,rows){const lab=key=>{for(const t of P_.tabs){if(t.num){const n=t.num.find(x=>x[0]===key);if(n)return [t.l,n[1]]}if(t.f){const f=pform(t.f==='DYN'?pphFields():t.f).find(x=>x.k===key);if(f)return [t.l,f.l]}}return ['',key]},
+  NF={fmt:'Format',dig:'Digits',reset:'Reset',method:'Method'},out=[];
+ rows.forEach(x=>{const b=x.before_value||{},a=x.after_value||{},by={};
+  Object.keys(a).forEach(k=>{if(k==='num'&&a.num&&typeof a.num==='object'){Object.keys(a.num).forEach(s=>{const [tab,l]=lab(s),o=(b.num||{})[s]||{},nw=a.num[s]||{};
+     Object.keys(nw).forEach(f=>{if(String(o[f]??'')!==String(nw[f]))(by[tab]=by[tab]||[]).push([l+' · '+(NF[f]||f),o[f]??'',nw[f]])})});return}
+   const [tab,l]=lab(k);(by[tab]=by[tab]||[]).push([l,b[k]??'',a[k]])});
+  Object.keys(by).forEach(tab=>out.push({k:P_.k,page:P_.t,tab,at:srvTime(x.occurred_at),by:x.user_name||x.user_code||'',ch:by[tab],__srv:1}))});
+ return out}
+const _page43l=page;page=function(){const r=S.v,P_=typeof POLPAGES!=='undefined'&&POLPAGES.find(x=>x.r===r);
+ if(P_&&SRV.ready&&S.auth){const c=XPLOG[P_.k]||(XPLOG[P_.k]={t:0});
+  if(!c.w&&!c.no&&Date.now()-c.t>15000){c.t=Date.now();c.w=sapi('GET','audit-logs?record='+encodeURIComponent('Policy '+P_.k)+'&limit=60')
+   .then(L=>{const mine=xPolLogRows(P_,L||[]);DB.policyLog=(DB.policyLog||[]).filter(x=>x.k!==P_.k).concat(mine)})
+   .catch(e=>{if(e&&e.status===403)c.no=1}).finally(()=>{c.w=null;if(S.v===r)render()})}}
+ return _page43l.apply(this,arguments)};
+/* after a save the server has the new audit row: read the log again */
+const _xPolicies43l=xPolicies;xPolicies=async function(){const out=await _xPolicies43l.apply(this,arguments);Object.values(XPLOG).forEach(c=>{c.t=0});return out};

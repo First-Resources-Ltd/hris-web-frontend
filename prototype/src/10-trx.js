@@ -54,7 +54,7 @@ V.trx=route=>{const P=pst(route),T=TRX[route],c=CFG[route];P.sel=P.sel instanceo
  const selN=[...P.sel].filter(id=>R.some(r=>String(r.id)===id)).length;
  const tb='<div class="tbar"><div class="row" style="gap:10px;flex-wrap:wrap"><div class="sin">'+ic('srch',16)+'<input id="pq" data-r="'+route+'" placeholder="Search no., employee, type…" value="'+esc(P.q||'')+'" aria-label="Search"></div>'+
   '<select data-chg="trxf" data-r="'+route+'" data-k="typ" aria-label="Type" style="height:40px"><option value="">All types</option>'+types.map(t=>'<option'+(P.typ===t?' selected':'')+'>'+esc(t)+'</option>').join('')+'</select>'+
-  '<input type="month" data-chg="trxf" data-r="'+route+'" data-k="per" value="'+esc(P.per||'')+'" aria-label="Period" style="height:40px">'+(P.per||P.typ?'<button class="lnk small" data-act="trxfclr" data-r="'+route+'">Clear</button>':'')+'</div>'+
+  '<input type="'+(P.per?'month':'text')+'" class="mo-ph" placeholder="All months" data-chg="trxf" data-r="'+route+'" data-k="per" value="'+esc(P.per||'')+'" aria-label="Period" style="height:40px;width:170px">'+(P.per||P.typ?'<button class="lnk small" data-act="trxfclr" data-r="'+route+'">Clear</button>':'')+'</div>'+
   '<div class="row" style="gap:8px">'+(selN?'<span class="small mut">'+selN+' selected</span>'+acts.map(a=>B((a[2].lab||a[0]),'trxbulk',Object.assign({sm:1,i:a[1],id:a[0],r:route},a[2]))).join(''):'')+'</div></div>';
  const rows=R.slice(s0,s0+pz).map(r=>{const w=T.who(r);return '<tr class="clk" data-act="trxopen" data-r="'+route+'" data-id="'+r.id+'">'+(acts.length?'<td onclick="event.stopPropagation()"><input type="checkbox" data-chg="trxsel" data-r="'+route+'" data-id="'+r.id+'"'+(P.sel.has(String(r.id))?' checked':'')+' aria-label="Select '+esc(T.no(r))+'"></td>':'')+
   '<td><b style="font-weight:600">'+esc(T.no(r))+'</b>'+(r.batch?'<br><span class="chip" style="margin-top:4px">Mass '+esc(r.batch)+'</span>':'')+'</td><td><b style="font-weight:600">'+esc(w[0])+'</b><br><span class="mut small">'+esc(w[1])+'</span></td><td>'+esc(T.type(r)||'')+'</td><td>'+esc(dfmt(T.date(r)))+'</td><td style="white-space:normal;min-width:240px;max-width:420px" class="small">'+esc(T.sum(r))+'</td><td>'+tChip(r.status,route)+'</td><td class="small mut">'+esc(r.created_by||'')+'<br>'+esc(dfmt(String(r.created_at||'').slice(0,10)))+'</td><td>'+ic('right',16)+'</td></tr>'}).join('');
@@ -136,3 +136,8 @@ Object.assign(CHG,{
 const _doSaveT=doSave;doSave=function(){const D=S.drawer,isT=D&&TRX[D.r];_doSaveT();if(isT&&!S.drawer){const P=pst(D.r);if(!D.id)P.ttab='Open'}};
 /* dashboard: approved-but-not-posted also waits for action */
 const _pendingT=pending;pending=function(){const o=_pendingT();Object.keys(TRX).forEach(r=>(DB[r]||[]).filter(x=>x.status==='Approved').forEach(x=>o.push({r,x})));return o};
+
+/* the month filter: an empty native month box shows "--------- ----"; it shows "All months" and becomes a month picker
+ * when it is clicked, and goes back to the text when it is left empty (QA, 08-12-2026) */
+document.addEventListener('focusin',e=>{const t=e.target;if(!t.classList||!t.classList.contains('mo-ph')||t.type==='month')return;t.type='month';try{t.showPicker&&t.showPicker()}catch(x){}});
+document.addEventListener('focusout',e=>{const t=e.target;if(t.classList&&t.classList.contains('mo-ph')&&!t.value)t.type='text'});

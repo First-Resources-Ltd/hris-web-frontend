@@ -30,7 +30,9 @@ function neData(r,nh,old){const T=Object.assign({},(nh||{}).tax||{}),yn=v=>v===t
 function neRow(x){const r={id:x.id,status:x.status,nama:x.subject_name,nik_manual:x.number||x.employee_no||'',tanggal_bergabung:x.transaction_date,tipe_rekrut:x.reason_code,kode_perusahaan:x.company_code,kode_department:x.department_code,kode_lokasi_fisik:x.location_code,
   kode_tingkat_jabatan:x.job_level_code,created_at:srvTime(x.created_at),created_by:x.created_by_name||'',approved_by:x.approved_by_name||'',posted_by:x.posted_by_name||'',approved_at:srvTime(x.approved_at),posted_at:srvTime(x.posted_at),canceled_reason:x.cancel_reason||'',__v:x.version,__hist:x.is_historical,__crit:x.criteria_items||null},d=x.data;
  if(d){const T={};Object.keys(NEP).forEach(k=>{if((d.profile||{})[NEP[k]]!=null)r[k]=d.profile[NEP[k]]});Object.keys(NEQ).forEach(q=>{const [a,k]=q.split('.'),v=neS((d[a]||{})[k]),f=NEQ[q];if(f.startsWith('tax.'))T[f.slice(4)]=v;else r[f]=v});
-  const L_=d.lists||{},J=(k,f)=>JSON.stringify((L_[k]||[]).map(f)),m=(L_.emergency||[]);r.allow=(d.salary||{}).salary_items||'{}';r.same_addr='No';
+  const L_=d.lists||{},J=(k,f)=>JSON.stringify((L_[k]||[]).map(f)),m=(L_.emergency||[]);r.allow=(d.salary||{}).salary_items||'{}';
+  /* the flag is not stored: the same domicile and KTP address mean Yes (QA, 08-12-2026; before it came back No) */
+  const pa=d.profile||{},ad=x=>neS(x).trim().replace(/\s+/g,' ').toLowerCase();r.same_addr=ad(pa.domicile_address)&&ad(pa.domicile_address)===ad(pa.id_card_address)?'Yes':'No';
   r.idcards=J('id_card',c=>Object.assign(nePick(c,['tipe','no','penerbit','terbit','seumur','exp']),/ktp/i.test(c.tipe)?{alamat:neS(d.profile.id_card_address)}:{}));r.family=J('family',z=>nePick(z,['rel','nama','jk','tgl','tanggungan']));
   r.education=J('education',z=>Object.assign(nePick(z,['jenjang','jurusan','inst','lulus','ipk']),{mulai:neS(z.mulai_th),terakhir:z.terakhir==='Yes'}));r.experience=J('job_experience',z=>nePick(z,['pers','jab','mulai','akhir','alasan']));
   if(m[0])Object.assign(r,{emg_name:m[0].nama,emg_rel:m[0].rel,emg_phone:m[0].telp});const c=(L_.id_card||[])[0]||{};Object.assign(r,{id_type:c.tipe||'',no_ktp:c.no||'',ktp_valid:c.exp||''});
@@ -82,3 +84,17 @@ const NETF={nh_pph:'pph',nh_kpp:'kpp',nh_npwp:'npwp',nh_from:'from',nh_kesbu:'ke
  /* the steps in the order of the fields, so a step shows its own fields (the user, 03-12-2026) */
  const S2=c.sec;c.sec={};c.F.forEach(f=>{if(S2[f.k])c.sec[f.k]=S2[f.k]});Object.keys(S2).forEach(k=>{if(!c.sec[k])c.sec[k]=S2[k]});
  c._D=null})();
+/* Rehire: the former employee in the list has only the job columns, so only the name was copied (QA, 08-12-2026).
+ * The profile (gender, birth date, religion, contact, identity card, family, education …) is read from the server first,
+ * then the copy of port 3100 runs with it. */
+document.addEventListener('change',e=>{const t=e.target;if(!SRV.ready||!t||t.name!=='nik_rehire'||!t.value||!isNE()||t.dataset.loaded===t.value)return;
+ const nik=t.value;if(SRV.emp[nik]==='ok')return;e.stopImmediatePropagation();
+ srvWork('Reading the former employee…',async()=>{delete SRV.emp[nik];await srvProfile(nik);return ()=>{const el=document.getElementsByName('nik_rehire')[0];if(!el)return;el.value=nik;el.dataset.loaded=nik;el.dispatchEvent(new Event('change',{bubbles:true}))}}).then(f=>f&&f())},true);
+/* the copied family and education may hold the old words of port 3100 ("Istri", "Anak", "S2"); the server takes only the
+ * names of the masters, so the rehire was refused (QA, 08-12-2026). Known words become the master name; others stay. */
+const NESYN={'/family_relation':{istri:'Spouse',suami:'Spouse',wife:'Spouse',husband:'Spouse',pasangan:'Spouse',anak:'Child',ayah:'Father',bapak:'Father',ibu:'Mother',saudara:'Sibling',kakak:'Sibling',adik:'Sibling'},
+ '/jenjang_pendidikan':{sd:'PRIMARY SCHOOL',smp:'JUNIOR HIGH SCHOOL',sma:'SENIOR HIGH SCHOOL',smk:'SENIOR HIGH SCHOOL',d1:'DIPLOMA',d2:'DIPLOMA',d3:'DIPLOMA',d4:'DIPLOMA',s1:'BACHELOR',s2:'MASTER',s3:'DOCTORAL'}};
+const neSyn=(m,v)=>{const N=refRows(m).map(x=>x.nama);if(!v||N.includes(v))return v;const w=NESYN[m][String(v).trim().toLowerCase()];return w&&N.includes(w)?w:v};
+document.addEventListener('change',e=>{if(!SRV.ready||!e.target||e.target.name!=='nik_rehire'||!isNE())return;setTimeout(()=>{const V=S.drawer&&S.drawer.vals;if(!V)return;
+ const fix=(k,m,f)=>{let L;try{L=JSON.parse(V[k]||'[]')}catch(_){return}if(!Array.isArray(L))return;L.forEach(r=>{r[f]=neSyn(m,r[f])});V[k]=JSON.stringify(L)};
+ fix('family','/family_relation','rel');fix('education','/jenjang_pendidikan','jenjang');if(V.edu_level)V.edu_level=neSyn('/jenjang_pendidikan',V.edu_level);render()},0)});
