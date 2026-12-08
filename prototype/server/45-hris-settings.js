@@ -50,3 +50,9 @@ const _go45=go;go=function(r){if(r==='/severance')XSEV.st='';return _go45.apply(
 (function(){const c=CFG['/komponen_gaji'];if(!c)return;c.F=(c.F||[]).filter(f=>!['pph21','kode_komponen_pph'].includes(f.k));
  addF('/komponen_gaji','PPh 21#pph21:sel=Taxable,Not taxable,Reduces taxable income|PPh Component (1721-A1)#kode_komponen_pph:ref=/komponen_pph');
  if(V.si37){const view=V.si37,list=vList;vList=function(route){return route==='/komponen_gaji'?si45(route):list.apply(this,arguments)};const si45=route=>view(route).replace('Tax treatment is set in PPh 21 › PPh 21 Template.','Tax treatment (PPh 21) is set in the item form.')}})();
+
+/* Disciplinary Setup › remove a violation from a level (QA, 08-12-2026): the server keeps its records, so the link is made
+ * Inactive instead of taken out of the list; before, the remove answered "Records on the server are not deleted". */
+const _dsdel45=ACT.dsdel37;ACT.dsdel37=function(k){if(!SRV.ready)return _dsdel45.apply(this,arguments);const P=pst('/discipline_setup');
+ const x=(DB[VLM]||[]).find(z=>z.warning_level_code===P.dlv&&z.violation_code===k&&z.aktif!=='Inactive');if(!x)return;x.aktif='Inactive';
+ audit({action:'Delete',route:'/discipline_setup',record:P.dlv+' '+k});save();render();toast('Violation removed from the level.')};

@@ -25,7 +25,8 @@ const empBy=nik=>EMP().find(e=>e.nik===nik);
 const empName=nik=>{const e=empBy(nik);return e?e.nama:(nik||'')};
 const activeEmps=()=>EMP().filter(e=>e.status==='Active');
 const ME_NIK=()=>{try{const u=typeof curU==='function'&&curU();if(u&&u.nik&&empBy(u.nik))return u.nik}catch(e){}return EMPN(1)};
-const meName=()=>empName(ME_NIK());
+/* a user without an employee (uatadmin) is shown by the name of the account, not by the first employee (QA, 08-12-2026) */
+const meName=()=>{try{const u=typeof curU==='function'&&curU();if(u&&u.nama&&!(u.nik&&empBy(u.nik)))return u.nama}catch(e){}return empName(ME_NIK())};
 
 /* ===== HR operations ===== */
 MS('/__terminasi','Termination Reason','Reasons used in termination and severance calculation','Add Reason','Search reason...','Severance Factor#faktor|UPMK#upmk','Severance Factor (× table)*#faktor:num|Includes Service Pay (UPMK)#upmk:bool',[['RSG','Resignation',0,'No'],['HK','End of Contract',0,'No'],['PNS','Retirement',1.75,'Yes'],['PHK','Dismissal (efficiency)',1,'Yes'],['MD','Death',2,'Yes'],['PLG','Serious violation',0,'No']]);

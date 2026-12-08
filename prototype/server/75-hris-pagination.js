@@ -6,7 +6,8 @@
  * filtered list, because the content of a record is encrypted and the database cannot filter it.
  * Analysis: docs/ANALISA-PAGINATION.md */
 const XP2={},XPT={};
-const xpOn=r=>!!(SRV.types[r]&&SRV.ready&&S.auth)&&(()=>{const P=pst(r);return !P.typ&&P.det==null&&!P.mass})();
+/* the status "Drafts" is not a status of the server: the drafts are read from drafts?route= (48-hris-paging.js) */
+const xpOn=r=>!!(SRV.types[r]&&SRV.ready&&S.auth)&&(()=>{const P=pst(r);return !P.typ&&P.det==null&&!P.mass&&(P.ttab||'Todo')!=='Draft'})();
 const xpEnd=p=>{const [y,m]=p.split('-').map(Number);return p+'-'+String(new Date(y,m,0).getDate()).padStart(2,'0')};
 /* the filter of the screen as a query of the server (without the page) */
 function xpQuery(r){const P=pst(r),[tab,d1,d2]=xPKey(r).split('|'),st=(XPST[tab]||['']).filter(Boolean).join(',');let a=d1,b=d2;
@@ -28,7 +29,8 @@ function xpNeed(r){if(!xpOn(r)||!SRV.loaded[r]||SRV.wait[r])return;const x=XP2[r
  clearTimeout(XPT[r]);XPT[r]=setTimeout(()=>{if(S.v!==r)return;srvLoad(r).then(()=>{if(S.v===r)render()})},x?250:0)}
 const _page75=page;page=function(){const r=S.v;
  /* the list was read whole before (Type filter, or before this file): read it as a page first */
- if(xpOn(r)&&SRV.loaded[r]&&!XP2[r]&&!SRV.wait[r]){srvLoad(r).then(()=>{if(S.v===r)render()});return srvWait(r)}
+ /* not after an error of the server: that read again on every render, without end */
+ if(xpOn(r)&&SRV.loaded[r]&&!XP2[r]&&!SRV.wait[r]&&!SRV.err[r]){srvLoad(r).then(()=>{if(S.v===r)render()});return srvWait(r)}
  /* from a page to the whole list (Type filter): the whole filtered list is read once */
  if(SRV.types[r]&&SRV.ready&&S.auth&&!xpOn(r)&&XP2[r]&&!SRV.wait[r]&&pst(r).det==null){delete XP2[r];SRV.loaded[r]=0}
  xpNeed(r);const h=_page75.apply(this,arguments);if(!xpOn(r)||typeof h!=='string'||!XP2[r])return h;
@@ -214,3 +216,10 @@ xAccLoad=async function(){const t=pst(XACC).tab||0,L_=await srvAll('modules/reco
  xLoad=function(r,work){if(r!==XPR)return _xl.apply(this,arguments);const P=xp(r);
   return _xl.call(this,r,async p=>{p.rows=await srvAll('modules/records?collection='+encodeURIComponent('/ess_dinas_purchase')+'&'+encodeURIComponent('where[purchase_date]')+'='+encodeURIComponent((P.a||'')+'..'+(P.b||'')))})};
  SRVX[XPR]=r=>{const P=xp(r),k=(P.a||'')+'|'+(P.b||'');if(P.st&&P.__k!==undefined&&P.__k!==k)P.st='';const out=f(r);P.__k=(P.a||'')+'|'+(P.b||'');return out}})();
+
+/* ===== The counts and total of a transaction list are read again after a change (test 08-12-2026) =====
+ * After Approve or Post from the open record, the list showed "To process (1)" and "Showing 1–1 of 1" over an empty table:
+ * the page of the server was kept because its filter key did not change. Any saved change of a transaction or new
+ * employee now marks the pages as old, so the list reads its page, counts and total again when it is shown. */
+const _sapi75c=sapi;sapi=async function(method,path){const d=await _sapi75c.apply(this,arguments);
+ if(method!=='GET'&&/^(transactions|new-employees)(\/|$|\?)/.test(String(path)))Object.keys(XP2).forEach(r=>{XP2[r].key=''});return d};

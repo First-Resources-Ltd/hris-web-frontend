@@ -106,7 +106,9 @@ if(window.addEventListener)window.addEventListener('scroll',e=>{if(CAL&&!(e.targ
 const DIGITS=/(^|_)(no|nomor|npwp|nik|phone|telp|hp|rekening|ktp|member|kk)(_|$)|number$|^nik_manual$|_phone$/i;
 const LETTERS=/^(nama|nama_rekening|emg_name|nama_lengkap|nama_kontak|atas_nama)$/i;
 document.addEventListener('input',e=>{const t=e.target;if(!t.closest||!t.closest('#frm')||t.tagName!=='INPUT'||!['text',''].includes(t.type||'text')&&t.type!=='tel')return;const n=t.name||'';if(!n||n==='kode')return;
- let v=t.value,c=v;if(DIGITS.test(n))c=v.replace(/[^\d]/g,'');else if(LETTERS.test(n))c=v.replace(/[^A-Za-z\s.'\-,]/g,'');
+ // letters only for the names of people: a master (a list with a status, such as Award Type or Department) names a thing, with digits and & ( ) /
+ const master=!!(CFG[((typeof S!=='undefined'&&S.drawer)||{}).r]||{}).st;
+ let v=t.value,c=v;if(DIGITS.test(n))c=v.replace(/[^\d]/g,'');else if(LETTERS.test(n)&&!master)c=v.replace(/[^A-Za-z\s.'\-,]/g,'');
  if(c!==v){const p=t.selectionStart-(v.length-c.length);t.value=c;try{t.setSelectionRange(p,p)}catch(x){}t.classList.add('guard');setTimeout(()=>t.classList.remove('guard'),600)}},true);
 document.addEventListener('focusin',e=>{const t=e.target;if(t.closest&&t.closest('#frm')&&t.tagName==='INPUT'&&DIGITS.test(t.name||''))t.setAttribute('inputmode','numeric')});
 

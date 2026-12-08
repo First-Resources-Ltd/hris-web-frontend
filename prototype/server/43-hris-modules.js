@@ -252,3 +252,16 @@ if(typeof BWV!=='undefined')BWV.jtlist37=route=>vList('/posisi');
 /* Delete of an access group without users (the user, 05-12-2026) */
 ACT.xgdel=id=>openModal({k:'confirm',t:'Delete this group?',b:'Only a group without users can be deleted. Its menus and companies go with it.',ok:'Delete',act:'xgdelok',id,d:1,i:'trash'});
 ACT.xgdelok=id=>{const x=xp(XADM).groups.find(z=>String(z.id)===String(id));if(!x)return;xDo(XADM,'Deleting…',()=>sapi('POST','access-groups/'+x.id+'/delete',{version:x.version}),()=>'The group is deleted.')};
+
+/* ===== Next number (preview) of Setup › Policy from the counters of the server (QA, 08-12-2026) =====
+ * Before, the preview counted in the browser (employees + 11, or 0 for PCN/VIO/AWD), so it showed 2026120205 and
+ * PCN/2026/0001 while the server gives 2026120002 and PCN/2026/0002. GET policies/numbers gives the last number of each
+ * counter; the browser formats it with the format on the screen, so a format being edited is previewed too. */
+const XNUM={t:0,w:null,m:null};
+function xNumApply(){if(!XNUM.m)return;DB.policy=DB.policy||{};const c=DB.policy.cnt={};DB.policy.cntSrv=1;
+ Object.keys(XNUM.m).forEach(k=>Object.keys(XNUM.m[k]).forEach(s=>Object.keys(XNUM.m[k][s]).forEach(rk=>{c[k+'.'+s+(rk==='all'?'':'.'+rk)]=+XNUM.m[k][s][rk]||0})))}
+const _xPolicies43n=xPolicies;xPolicies=async function(){const out=await _xPolicies43n.apply(this,arguments);xNumApply();return out};
+const _page43n=page;page=function(){const r=S.v;
+ if(SRV.ready&&S.auth&&/^\/policy_/.test(String(r))&&!XNUM.w&&Date.now()-XNUM.t>15000){XNUM.t=Date.now();
+  XNUM.w=sapi('GET','policies/numbers').then(m=>{XNUM.m=m||{};xNumApply()}).catch(()=>{}).finally(()=>{XNUM.w=null;if(S.v===r)render()})}
+ return _page43n.apply(this,arguments)};

@@ -36,7 +36,8 @@ const pol=k=>{DB.policy=DB.policy||{};const d=JSON.parse(JSON.stringify(POLDEF[k
 const polNum=(k,key)=>{const p=pol(k);return (p.num&&p.num[key])||p[key]};
 function fmtNo(n,date,cnt){const d=String(date||TODAY);let s=(n.fmt||'').replace('{YYYY}',d.slice(0,4)).replace('{YY}',d.slice(2,4)).replace('{MM}',d.slice(5,7));return s+String(cnt).padStart(+n.dig||4,'0')}
 function nextNo(k,key,date,seed){DB.policy=DB.policy||{};const n=polNum(k,key),y=String(date||TODAY).slice(0,4),ck=k+'.'+key+(n.reset==='Yearly'?'.'+y:'');DB.policy.cnt=DB.policy.cnt||{};const c=(DB.policy.cnt[ck]||seed||0)+1;DB.policy.cnt[ck]=c;return fmtNo(n,date,c)}
-const peekNo=(k,key,date,seed)=>{const n=polNum(k,key),y=String(date||TODAY).slice(0,4),ck=k+'.'+key+(n.reset==='Yearly'?'.'+y:'');return fmtNo(n,date,((DB.policy.cnt||{})[ck]||seed||0)+1)};
+/* the counters of the server (cntSrv) are exact: a counter that is not there yet starts at 0, not at the seed */
+const peekNo=(k,key,date,seed)=>{const n=polNum(k,key),y=String(date||TODAY).slice(0,4),ck=k+'.'+key+(n.reset==='Yearly'?'.'+y:''),C=DB.policy.cnt||{};return fmtNo(n,date,(C[ck]!=null?C[ck]:DB.policy.cntSrv?0:seed||0)+1)};
 
 /* ---------- page ---------- */
 function pphFields(){const T=refRows('/pph_template').map(x=>x.nama);return 'Default PPh method#def:sel='+T.join(',')+'|Method can be changed per employee#per_emp:bool'}
