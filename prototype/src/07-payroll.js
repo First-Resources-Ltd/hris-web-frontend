@@ -7,7 +7,7 @@ const actv=r=>(DB[r]||[]).filter(x=>x.aktif!=='Inactive'&&x.status!=='Inactive')
 const ptkpOf=(nik,y)=>{const R=(DB['/employee_ptkp']||[]).filter(x=>x.nik===nik);if(!R.length)return 'TK/0';y=String(y||(typeof CALCP37!=='undefined'&&CALCP37?CALCP37:TODAY)).slice(0,4);const Y=R.filter(x=>x.tahun&&String(x.tahun)<=y).sort((a,b)=>String(b.tahun).localeCompare(String(a.tahun)));return (Y[0]||R.find(x=>!x.tahun)||R[0]).mapped_ptkp_type||'TK/0'};
 const terCat=p=>['TK/0','TK/1','K/0'].includes(p)?'A':p==='K/3'?'C':'B';
 function terRate(cat,g){const R=(DB['/pph_ter']||[]).filter(r=>terKey(r.kode_ter)===cat).sort((a,b)=>a.pendapatan_mulai-b.pendapatan_mulai);const r=R.find(x=>g>=+x.pendapatan_mulai&&(!+x.pendapatan_akhir||g<=+x.pendapatan_akhir))||R[R.length-1];return r?+r.persentase:0}
-let pphTpl=nik=>((DB['/employee_template_pph']||[]).find(x=>x.nik===nik)||{}).mapped_pph_template||'PPh Gross';
+let pphTpl=nik=>curRow('/employee_template_pph',nik).mapped_pph_template||'PPh Gross';
 function eligible(e,p){return e.tanggal_bergabung<=perEnd(p)&&(e.status==='Active'||(e.tanggal_resign&&e.tanggal_resign>=perStart(p)))}
 function calcPay(e,p){const kes=actv('/bpjs_kesehatan')[0]||{perusahaan:4,karyawan:1,premi_maks:12000000},tk=actv('/bpjs_tk')[0]||{jht_p:3.7,jht_tk:2,jp_p:2,jp_tk:1,jkk:.24,jk:.3,maks_gaji_jp:10547400};
  const comp=[];(DB['/salary_by_schedule']||[]).filter(s=>s.nik===e.nik&&s.status==='Posted'&&s.tanggal_awal<=perEnd(p)&&(!s.tanggal_akhir||s.tanggal_akhir>=perStart(p))&&monthsBetween(s.tanggal_awal,p)%(+s.interval_per_periode||1)===0).forEach(s=>comp.push([s.nama_komponen_gaji,+s.upah_per_periode,s.kode_komponen_gaji]));if(typeof payHook30==='function')payHook30(e,p,comp);
@@ -68,7 +68,7 @@ V.pph21=route=>{const c=CFG[route],P=pst(route);P.per=P.per||PERIOD;const res=(D
 
 /* ===== Reports TER / Final ===== */
 function vReport(route,kind){const c=CFG[route],P=pst(route);P.per=P.per||'2026-10';const run=runOf(P.per),kpp=P.kpp||'',q=(P.q||'').toLowerCase();
- const rows=run?run.rows.filter(x=>(!kpp||((DB['/employee_kpp']||[]).find(k=>k.nik===x.nik)||{}).mapped_kpp===kpp)&&(!q||(x.nik+x.nama).toLowerCase().includes(q))):[],pg=pager(route,rows.length);
+ const rows=run?run.rows.filter(x=>(!kpp||curRow('/employee_kpp',x.nik).mapped_kpp===kpp)&&(!q||(x.nik+x.nama).toLowerCase().includes(q))):[],pg=pager(route,rows.length);
  const cols=kind==='ter'?[['NIK','nik'],['Name','nama'],['PTKP',x=>x.calc.ptkp],['TER Category',x=>x.calc.cat],['Gross',x=>x.calc.bruto,1],['Rate',x=>fmtN(x.calc.rate)+'%',2],['PPh 21',x=>x.calc.pph,1]]:[['NIK','nik'],['Name','nama'],['Company','nama_perusahaan'],['Basic Salary',x=>x.calc.basic,1],['Allowances',x=>x.calc.allow,1],['Gross',x=>x.calc.gross,1],['BPJS (Employee)',x=>x.calc.kesE+x.calc.tkE,1],['PPh 21',x=>x.calc.dt?0:x.calc.pph,1],['Loan',x=>x.calc.loan,1],['Take Home Pay',x=>x.calc.thp,1]];
  const val=(x,c_)=>typeof c_[1]==='function'?c_[1](x):x[c_[1]];P._cols=cols;P._rows=rows;
  const tot=cols.map(c_=>c_[2]===1?rows.reduce((a,x)=>a+val(x,c_),0):null);
@@ -84,7 +84,7 @@ const RBG=[['Personal Data',[['nik','NIK'],['nama','Name'],['jenis_kelamin','Gen
  ['Leave Summary',[]],['Annual Leave',[]],['Leave Transactions',[]],['Medical Summary',[]],['Medical Plafon',[]],['Medical Claims',[]],['PCN History',[['__pcn','PCN Count']]],
  ['Salary',[['upah','Basic Salary'],['__tpl','Salary Template']]],['PPh 21 Status',[['__ptkp','PTKP'],['__pphtpl','PPh Template'],['__kpp','KPP']]],['BPJS Ketenagakerjaan',[['__tkno','BPJS TK No.'],['__npp','NPP']]],['BPJS Kesehatan',[['__kesno','BPJS Kesehatan No.'],['__bu','BU']]],['Bank Account',[]]];
 const RBSEC={'Personal Data':'Personal Data 10','Leave Summary':'Workforce 7','Salary':'Compensation 7'};
-function rbVal(e,k){const f=(r,key)=>((DB[r]||[]).find(x=>x.nik===e.nik)||{})[key]||'';
+function rbVal(e,k){const f=(r,key)=>curRow(r,e.nik)[key]||'';
  return {__vio:(DB['/trn_pelanggaran']||[]).filter(v=>v.nik===e.nik).length,__pcn:(DB['/employee_movement']||[]).filter(v=>v.nik===e.nik).length,__tpl:f('/employee_template_gaji','salary_template'),__ptkp:f('/employee_ptkp','mapped_ptkp_type'),__pphtpl:f('/employee_template_pph','mapped_pph_template'),__kpp:f('/employee_kpp','mapped_kpp'),__tkno:f('/employee_bpjs_tk','member_no'),__npp:f('/employee_bpjs_tk','npp'),__kesno:f('/employee_bpjs_kesehatan','member_no'),__bu:f('/employee_bpjs_kesehatan','bu')}[k]??e[k]}
 V.builder=route=>{const P=pst(route);P.cols=P.cols||['nik','nama','posisi','department','status'];P.stt=P.stt||'Active';const all=RBG.flatMap(g=>g[1]),q=(P.fq||'').toLowerCase();
  let R=EMP().filter(e=>P.stt==='Show all'||e.status===P.stt);if(P.crit)R=R.filter(e=>Object.values(e).join(' ').toLowerCase().includes(P.crit.toLowerCase()));const sk=P.sort||'nik';R=R.slice().sort((a,b)=>String(rbVal(a,sk)).localeCompare(String(rbVal(b,sk))));

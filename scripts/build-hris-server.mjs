@@ -23,7 +23,6 @@ change('date', /const TODAY='\d{4}-\d\d-\d\d';let PERIOD='\d{4}-\d\d';/, "const 
 change('environment', "IS_UAT=typeof HRIS_ENV!=='undefined'&&HRIS_ENV==='UAT'", 'IS_UAT=true');
 change('storage', "const STORE={idb:IS_UAT&&typeof indexedDB!=='undefined'", 'const STORE={idb:false');
 change('button rights', 'const canBtn=(r,b,u)=>{', 'let canBtn=(r,b,u)=>{'); // the server decides
-change('names of foreign workers', /const TKA37=\[[^\]]*\]/, 'const TKA37=[]');
 // 53-hris-orggroup.js points the Organization Group of Home at the organization type
 change('organization group (1)', 'const orgHasGroup37=', 'let orgHasGroup37=');
 change('organization group (2)', 'const orgGroupOf37=', 'let orgGroupOf37=');
@@ -42,7 +41,6 @@ change('storage (UAT)', "const STORE={idb:IS_UAT&&typeof indexedDB!=='undefined'
 change('save (UAT)', 'storeSet(JSON.stringify({v:VER,DB}))', "storeSet('')");
 change('read (UAT)', 'const storeGet=', 'let storeGet=');
 change('wait (UAT)', 'const storeIdle=', 'let storeIdle=');
-change('names of foreign workers (UAT)', /const TKA37=\[[^\]]*\]/, 'const TKA37=[]');
 pages.uat = start.replace("HRIS_ENV='Server'", "HRIS_ENV='UAT'") + js + '\n' + read('server/40-hris-uat.js');
 
 const head = read('src/head.html');

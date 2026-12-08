@@ -15,5 +15,7 @@ finally { Pop-Location }
 & node (Join-Path $PSScriptRoot 'build-hris-server.mjs')
 if ($LASTEXITCODE) { throw 'The HRIS screens could not be prepared.' }
 $env:HRIS_ENV = 'hrisfull'; $env:HRIS_PORT = '3300'; $env:HRIS_API_PORT = '3311'
+# own opcache file cache: without it PHP stops when other PHP servers run ("Opcode handlers are unusable due to ASLR")
+if (Test-Path "$tools\php-alt\php.ini") { $env:PHPRC = "$tools\php-alt" }
 Start-Process 'http://127.0.0.1:3300'
 & node (Join-Path $PSScriptRoot 'serve-hris.mjs')

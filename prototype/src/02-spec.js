@@ -12,6 +12,8 @@ ban:'<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>'});
 
 /* ===== helpers ===== */
 const TODAY='2026-11-23';let PERIOD='2026-11';
+// History lists (KPP, PTKP, PPh template, BPJS, salary template): the row in force is the latest start on or before asOf, never the first row of the list.
+const curRow=(route,nik,asOf)=>{let best=null,bd='';(DB[route]||[]).forEach(x=>{if(String(x.nik)!==String(nik))return;const s=String(x.start_date||x.effective_date||x.membership_date||'');if(asOf&&s&&s>asOf)return;if(!best||s>=bd){best=x;bd=s}});return best||{}};
 const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 const rp=n=>(n===''||n==null)?'':'Rp '+Math.round(+n||0).toLocaleString('id-ID');
 const fmtN=n=>(Math.round((+n||0)*100)/100).toLocaleString('id-ID');

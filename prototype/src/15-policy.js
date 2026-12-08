@@ -94,7 +94,7 @@ const _calcPay=calcPay;calcPay=function(e,p){const pp=pol('pay'),s=p+'-01',l=las
  const x=_calcPay(f<1?Object.assign({},e,{upah:Math.round(e.upah*f)}):e,p);x.prorate=f;const rd=pp.round==='Rp 100'?100:pp.round==='Rp 1.000'?1000:1;if(rd>1)x.thp=Math.round(x.thp/rd)*rd;return x};
 ACT.prpay=()=>{const p=pst('/payroll_process').per;openModal({k:'confirm',t:'Select Payment Date',b:'Confirm payment for '+esc(pfmt(p))+'?',input:'Payment date',ok:'Confirm',act:'prpayok',i:'check',date:1});const el=$('#cfin');if(el)el.value=p+'-'+p2(Math.min(+pol('pay').payday||25,+lastDay(p).slice(8)))};
 /* ---------- wiring: PPh 21 default method ---------- */
-const _pphTpl=pphTpl;pphTpl=function(nik){const p=pol('pph');if(p.per_emp!=='Yes')return p.def;const m=((DB['/employee_template_pph']||[]).find(x=>x.nik===nik)||{}).mapped_pph_template;return m||p.def};
+const _pphTpl=pphTpl;pphTpl=function(nik){const p=pol('pph');if(p.per_emp!=='Yes')return p.def;const m=curRow('/employee_template_pph',nik).mapped_pph_template;return m||p.def};
 /* 1721-A1 numbering from policy */
 const _pph21b=V.pph21;V.pph21=route=>{let h=_pph21b(route);const per=pst(route).per||PERIOD,n=polNum('pph','a1');return h.replace(/1\.1-\d\d\.12-(\d{7})/g,(m,d)=>fmtNo(n,per.slice(0,4)+'-12-01',+d))};
 /* ---------- wiring: leave entitlement ---------- */

@@ -129,10 +129,8 @@ const _payHook37tka=payHook30;payHook30=function(e,p,comp){const up=e&&e.tenaga_
  if(up!=null){const tp=prPol().tp;for(let i=comp.length-1;i>=0;i--)if(comp[i][2]===tp)comp.splice(i,1);if(up)comp.push([nmOf('/komponen_gaji',tp)||'Tunjangan Prestasi',up,tp])}return out};
 const _schedAmt37tka=schedAmt;schedAmt=function(nik,code,p){if(code===prPol().tp&&isTka37(nik)&&indAmt37(nik,code,p)==null)return 0;return _schedAmt37tka.apply(this,arguments)};
 
-/* foreign workers (TKA) named by the payroll team, 28-11-2026 */
-const TKA37=['CONTOH NAMA 7','CONTOH NAMA 6','CONTOH NAMA 8','CONTOH NAMA 9','CONTOH NAMA 10','CONTOH NAMA 11','HANG XU','CONTOH NAMA 12','CONTOH NAMA 13','CONTOH NAMA 14','CONTOH NAMA 15','CONTOH NAMA 16','CONTOH NAMA 17','CONTOH NAMA 18'];
-function tkaSeed37(){if(DB.__tka37)return 0;const N=new Set(TKA37);let n=0;EMP().forEach(e=>{if(N.has(String(e.nama||'').trim().toUpperCase().replace(/\s+/g,' '))&&e.tenaga_asing!=='Yes'){e.tenaga_asing='Yes';n++}});DB.__tka37=1;return n+1}
-const _load37tka=load;load=function(){const ok=_load37tka.apply(this,arguments);if(ok)try{if(tkaSeed37())save()}catch(x){console.error(x)}return ok};
+/* foreign workers (TKA): the employee field tenaga_asing (server: employees.is_foreign_worker, set in the employee data or by citizenship
+ * when uploaded); no list of names in the code (the user, 08-12-2026) */
 
 /* ---------- transaction lists: the Period filter refreshes the list; Recurring Income shows items running in the period ---------- */
 /* From / To are only applied when View is clicked */

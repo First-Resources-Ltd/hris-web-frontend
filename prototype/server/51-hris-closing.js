@@ -77,9 +77,13 @@ const xcbMapGet=()=>{try{return JSON.parse(localStorage.getItem(XCBK)||'{}')||{}
 const xcbMapSet=m=>{try{localStorage.setItem(XCBK,JSON.stringify(m))}catch(e){}};
 /* the head row and the columns of a sheet: an ID column, a name column, item columns "I01 - name" and the take-home pay */
 function xcbSheet(rows){for(let i=0;i<Math.min(15,rows.length);i++){const H=(rows[i]||[]).map(xcbTxt),id=H.findIndex(h=>/^(employee\s*id|nik|emp(loyee)?\s*no\.?|id karyawan)$/i.test(h));if(id<0)continue;
-  const items=[];H.forEach((h,c)=>{const m=h.match(/^([A-Z]\d+)\s*-\s*(.*)$/);if(m&&!/current$/i.test(h))items.push({c,code:m[1],name:m[2]});else if(/^(thp|take\s*home\s*pay)$/i.test(h))items.push({c,code:'THP',name:'Take-home pay'})});
-  if(items.length<2)continue;
-  return {head:i,id,name:H.findIndex(h=>/^(employee\s*name|name|nama)/i.test(h)),items}}return null}
+  const name=H.findIndex(h=>/^(employee\s*name|name|nama)/i.test(h));let items=xcbItems(H);
+  if(items.length>=2)return {head:i,id,name,items};
+  /* the Salary Analysis of the old HRIS has two head rows: Employee ID, THP and the groups (Income THP, ...) in the first, the items (I01 - Basic Salary, ...) in the second */
+  const H2=(rows[i+1]||[]).map(xcbTxt),n=Math.max(H.length,H2.length),M=[];for(let c=0;c<n;c++)M.push(/^[A-Z]\d+\s*-/.test(H2[c]||'')?H2[c]:(H[c]||''));
+  items=xcbItems(M);if(items.length>=2)return {head:i+1,id,name,items}}return null}
+/* the item columns of a head row: "I01 - name" (not the "... Current" columns) and the take-home pay */
+function xcbItems(H){const items=[];H.forEach((h,c)=>{const m=h.match(/^([A-Z]\d+)\s*-\s*(.*)$/);if(m&&!/current$/i.test(h))items.push({c,code:m[1],name:m[2]});else if(/^(thp|take\s*home\s*pay)$/i.test(h))items.push({c,code:'THP',name:'Take-home pay'})});return items}
 async function xcbHris(p){const o=await sapi('GET','reports/payroll?menu=/salary_analysis&from='+p.per+'&to='+p.per+'&compare=1'),M={},NM={};(DB['/komponen_gaji']||[]).forEach(k=>{if(k.kode&&k.nama)NM[String(k.nama).trim().toLowerCase()]=k.kode});
  ((o.payruns||[])[0]||{rows:[]}).rows.forEach(x=>{const it={};(x.slip||[]).forEach(([c,k,a])=>{it[c]=(it[c]||0)+(+a||0)});it.THP=+((x.calc||{}).thp||0);((x.calc||{}).comp||[]).forEach(c=>{if(c[2]&&c[0])NM[String(c[0]).trim().toLowerCase()]=c[2]});M[String(x.nik)]={name:x.nama||'',st:x.status||'',it}});p.h=M;p.nm=NM}
 /* the same code; else the same name as an item of HRIS (e.g. I1102 - Biaya Driver 2 = I12); else the short code when only one column has it */

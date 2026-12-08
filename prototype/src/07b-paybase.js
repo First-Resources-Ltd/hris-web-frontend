@@ -11,7 +11,7 @@ const isBpjsBase=code=>{const k=compK(code);return !!k&&k.bpjs_base==='Yes'};
 const reducesTax=code=>{const k=compK(code);return !!k&&k.iod==='Deduction'&&k.pph21==='Reduces taxable income'};
 const tplAt=(route,code)=>{const A=actv(route);return (code&&A.find(t=>t.kode===code))||A[0]||null};
 const memberAt=(m,p)=>!m||((!m.membership_date||m.membership_date<=perEnd(p))&&(!m.end_of_membership||m.end_of_membership>=perStart(p)));
-function bpjsTplOf(e){const tk=(DB['/employee_bpjs_tk']||[]).find(x=>x.nik===e.nik)||{},ks=(DB['/employee_bpjs_kesehatan']||[]).find(x=>x.nik===e.nik)||{};
+function bpjsTplOf(e){const tk=curRow('/employee_bpjs_tk',e.nik),ks=curRow('/employee_bpjs_kesehatan',e.nik);
  return {tk:tplAt('/bpjs_tk',tk.mapped_bpjs_tk),kes:tplAt('/bpjs_kesehatan',ks.mapped_bpjs_kesehatan_template),tkMember:tk.membership!=='Inactive',kesMember:ks.membership!=='Inactive',tkRow:tk,kesRow:ks}}
 function umrOf(e,p){const l=refFind('/lokasi',e.kode_lokasi_payroll)||{},city=l.kode_kota||'';const R=(DB['/umr']||[]).filter(u=>u.aktif!=='Inactive'&&u.kode_kota===city&&(!u.start_date||u.start_date<=perEnd(p))).sort((a,b)=>String(b.start_date).localeCompare(String(a.start_date)));return R.length?+R[0].upah||0:0}
 /* C&B Diary (Exception, 37i): the exceptions of an employee that cover the period */

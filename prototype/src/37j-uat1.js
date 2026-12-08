@@ -82,7 +82,7 @@ const PDC_EDIT=['oattr','ostat','education','training','language','skill','exorg
  if(!secById('member'))SEC.splice(SEC.indexOf(t)+1,0,{g:'benefits',id:'member',l:'Membership'});
  if(!secById('term'))SEC.push({g:'employment',id:'term',l:'Termination'})})();
 const kv37=r=>'<dl class="kv">'+r.map(x=>'<dt>'+esc(x[0])+'</dt><dd>'+(x[1]===''||x[1]==null?'<span class="mut">—</span>':esc(x[1]))+'</dd>').join('')+'</dl>';
-const rowOf37=(route,nik)=>(DB[route]||[]).find(x=>x.nik===nik)||{};
+const rowOf37=(route,nik)=>curRow(route,nik);
 function pdcTax37(e){const pt=rowOf37('/employee_ptkp',e.nik),tp=rowOf37('/employee_template_pph',e.nik),kp=rowOf37('/employee_kpp',e.nik);
  const tplN=tp.mapped_pph_template||tp.pph_template||tp.template||'',T=(DB['/pph_template']||[]).find(x=>x.nama===tplN||x.kode===tplN)||{},kppC=kp.mapped_kpp||'';
  const dep=(pmX(e.nik).family||[]).filter(f=>f.tanggungan==='Yes').length;

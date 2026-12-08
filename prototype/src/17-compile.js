@@ -190,7 +190,7 @@ ACT.tgenok=()=>{const s=psRead();if(!s)return;const g=$('#thrg').value,m=+$('#th
  const calc0=c.calc;c.calc=r=>{if(calc0)calc0(r);if(!r.kode_perusahaan)r.nama_perusahaan='All companies';r.tpl_items_txt=String(r.tpl_items||'').split(',').filter(Boolean).map(k=>nmOf('/komponen_gaji',k)).join(', ')}})();
 const tplItems=t=>String((t&&t.tpl_items)||'').split(',').filter(Boolean);
 function tplForCompany(co){const T=(DB['/template_gaji']||[]).filter(t=>t.aktif!=='Inactive');return T.find(t=>t.kode_perusahaan===co)||T.find(t=>!t.kode_perusahaan)||null}
-function tplOfEmp(e){const m=(DB['/employee_template_gaji']||[]).find(x=>x.nik===e.nik);const t=m&&refFind('/template_gaji',m.template_code);return t&&(!t.kode_perusahaan||t.kode_perusahaan===e.kode_perusahaan)?t:tplForCompany(e.kode_perusahaan)}
+function tplOfEmp(e){const m=curRow('/employee_template_gaji',e.nik);const t=m&&refFind('/template_gaji',m.template_code);return t&&(!t.kode_perusahaan||t.kode_perusahaan===e.kode_perusahaan)?t:tplForCompany(e.kode_perusahaan)}
 const _inp9=inp;inp=function(f,v,err){
  if(f.k==='tpl_items'){const on=new Set(String(v||'').split(',').filter(Boolean)),K=(DB['/komponen_gaji']||[]).filter(k=>k.aktif!=='Inactive'&&k.iod==='Income');
   return '<div class="lbl" style="grid-column:1/-1"><span>Salary Items in this template</span><input type="hidden" id="f_tpl_items" name="tpl_items" value="'+esc(v||'')+'"><div class="cks tplk">'+K.map(k=>'<label><input type="checkbox" value="'+esc(k.kode)+'"'+(on.has(k.kode)?' checked':'')+' onchange="const h=document.getElementById(\'f_tpl_items\');h.value=[...document.querySelectorAll(\'.tplk input:checked\')].map(x=>x.value).join(\',\')"> '+esc(k.nama)+' <span class="mut small">'+esc(k.kode)+'</span></label>').join('')+'</div></div>'}

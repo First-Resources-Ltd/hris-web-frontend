@@ -22,7 +22,7 @@ const _inp37f=inp;inp=function(f,v,err){
   (err?'<span class="err">'+err+'</span>':'')+'</div>'};
 /* matching a template with an employee's company */
 tplForCompany=function(co){const T=(DB['/template_gaji']||[]).filter(t=>t.aktif!=='Inactive');return T.find(t=>tplCos(t).includes(co))||T.find(t=>!tplCos(t).length)||null};
-tplOfEmp=function(e){const m=(DB['/employee_template_gaji']||[]).find(x=>x.nik===e.nik);const t=m&&refFind('/template_gaji',m.template_code);return t&&tplForCo(t,e.kode_perusahaan)?t:tplForCompany(e.kode_perusahaan)};
+tplOfEmp=function(e){const m=curRow('/employee_template_gaji',e.nik);const t=m&&refFind('/template_gaji',m.template_code);return t&&tplForCo(t,e.kode_perusahaan)?t:tplForCompany(e.kode_perusahaan)};
 tplsForCompany=function(co){return (DB['/template_gaji']||[]).filter(t=>t.aktif!=='Inactive'&&tplForCo(t,co))};
 const _validate37f=validate;validate=function(route,vals,id){const E=_validate37f.apply(this,arguments);
  if(route==='/employee_template_gaji'&&vals.template_code&&E.template_code&&/^This template belongs to/.test(E.template_code)){
