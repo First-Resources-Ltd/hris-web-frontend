@@ -119,9 +119,10 @@ document.addEventListener('change',e=>{if(!e.target||e.target.id!=='f_tipe'||!S.
 /* ---------- D. Dialog forms: same date picker, guards and Yes/No as drawer forms ---------- */
 const _inp23=inp;inp=function(f,v,err){if(f&&f.type==='date'&&S.modal&&S.modal.k==='pmf')return dtPick(f,v,err);return _inp23.apply(this,arguments)};
 const _pmfRead23=pmfRead;pmfRead=function(){const M=S.modal,o={},E={};pform(M.fs).forEach(f=>{const h=document.getElementById('f_'+f.k+'_v'),el=h||document.getElementById('f_'+f.k);let v=el?String(el.value).trim():'';if(['num','money'].includes(f.type)&&v!=='')v=+v;o[f.k]=v;if(f.req&&v==='')E[f.k]=f.l+' is required'});return {o,E}};
+/* letters only for the names of people; a training or document name may have digits ("K3 Dasar", QA 08-12-2026) */
 const PMF_DIG=/^(no_telp_1|no_telp_2|no_telp_rumah|emg_phone|telp|mulai_th|lulus)$/,PMF_LET=/^(nama|emg_name|tempat_lahir)$/;
 document.addEventListener('input',e=>{const t=e.target;if(!t.closest||!t.closest('#pmff')||t.tagName!=='INPUT')return;const n=t.name||(t.id||'').replace(/^f_/,'');let v=t.value,c=v;
- if(PMF_DIG.test(n))c=v.replace(/[^\d]/g,'');else if(PMF_LET.test(n))c=v.replace(/[^A-Za-z\s.'\-,]/g,'');else if(n==='no'){const tp=(document.getElementById('f_tipe')||{}).value;const t2=refRows('/id_card_type').find(x=>x.nama===tp);if(t2&&+t2.digits)c=v.replace(/[^\d]/g,'')}
+ if(PMF_DIG.test(n))c=v.replace(/[^\d]/g,'');else if(PMF_LET.test(n)&&!(n==='nama'&&['training','docs'].includes(((S.modal||{}).ctx||{}).sid)))c=v.replace(/[^A-Za-z\s.'\-,]/g,'');else if(n==='no'){const tp=(document.getElementById('f_tipe')||{}).value;const t2=refRows('/id_card_type').find(x=>x.nama===tp);if(t2&&+t2.digits)c=v.replace(/[^\d]/g,'')}
  if(c!==v){t.value=c;t.classList.add('guard');setTimeout(()=>t.classList.remove('guard'),600)}},true);
 
 /* ---------- E. New Employee: one section per page, each page validated before the next ---------- */

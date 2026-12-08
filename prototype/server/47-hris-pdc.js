@@ -1,10 +1,13 @@
 /* ===== Personal Data Center with the server: changes of the profile and of the lists are saved =====
  * Fields of the employee go to PUT employees/{id}; family, education, identity cards, emergency contacts and work
- * experience are rows (POST and PUT employees/{id}/details). Sensitive personal data still goes through Personal Data
- * Change, and job data through a PCN, as on port 3100. Other lists of port 3100 are not on the server yet. */
+ * experience, training, language, special ability, ex-organization, other attributes, other status and
+ * documents are rows (POST and PUT employees/{id}/details). Sensitive personal data still goes through Personal Data
+ * Change, and job data through a PCN, as on port 3100. Leave, medical, benefit and the histories come from their own modules. */
 const XPF={no_telp_1:'phone_1',no_telp_2:'phone_2',telp_rumah:'home_phone',email_kantor:'work_email',email_pribadi:'personal_email',alamat_ktp:'id_card_address',alamat_domisili:'domicile_address',
- kode_pos:'postal_code',golongan_darah:'blood_type',tenaga_asing:'is_foreign_worker',npwp:'tax_number',nik_lama:'previous_employee_no',tempat_lahir:'birth_place',kode_etnis:'ethnicity_code'};
-const XPS={family:'family',education:'education',idcard:'id_card',emergency:'emergency',jobexp:'job_experience'},XPNUM={id_card:'no'};
+ no_telp_rumah:'home_phone',kode_pos:'postal_code',golongan_darah:'blood_type',tenaga_asing:'is_foreign_worker',npwp:'tax_number',nik_lama:'previous_employee_no',tempat_lahir:'birth_place',kode_etnis:'ethnicity_code'};
+/* the other lists (training … documents) said "saved" but stayed in the browser only, lost on reload (QA, 08-12-2026) */
+const XPS={family:'family',education:'education',idcard:'id_card',emergency:'emergency',jobexp:'job_experience',
+ training:'training',language:'language',skill:'skill',exorg:'ex_organization',oattr:'other_attribute',ostat:'other_status',docs:'document',physical:'physical'},XPNUM={id_card:'no'};
 const XPD={};/* nik => {v: version, rows: {section: [{id,version,data}]}, snap: JSON of the employee row} */
 /* the profile with the ids and versions of the rows */
 const _srvProfile47=srvProfile;srvProfile=async function(nik){const e=(DB[SRVPDC]||[]).find(x=>x.nik===nik);if(!e||SRV.emp[nik])return _srvProfile47.apply(this,arguments);
@@ -14,17 +17,22 @@ const xMasked=v=>/[•*]/.test(String(v==null?'':v));
 const xRowData=(sec,r)=>{const o={};Object.keys(r||{}).forEach(k=>{if(r[k]!=null&&typeof r[k]!=='object')o[k]=String(r[k])});if(XPNUM[sec]&&xMasked(o[XPNUM[sec]]))delete o[XPNUM[sec]];return o};
 /* what changed in the lists: [kind, section, row of the server, data] */
 function xPdcChanges(nik){const X=DB.__x[nik]||{},was=JSON.parse(SRV.xs[nik]||'{}'),M=XPD[nik],out=[];
- Object.keys(XPS).forEach(k=>{const sec=XPS[k],old=(was[k]||[]),now=(X[k]||[]),meta=(M&&M.rows[sec])||[],used=new Set();
+ Object.keys(XPS).forEach(k=>{const sec=XPS[k],old=(was[k]||[]).filter(r=>!r.__mig),now=(X[k]||[]).filter(r=>!r.__mig),meta=(M&&M.rows[sec])||[],used=new Set();
   now.forEach((r,i)=>{const j=old.findIndex((o,n)=>!used.has(n)&&JSON.stringify(o)===JSON.stringify(r));if(j>=0){used.add(j);return}
    if(i<old.length&&!used.has(i)&&meta[i]){used.add(i);out.push(['edit',sec,meta[i],xRowData(sec,r)])}else out.push(['add',sec,null,xRowData(sec,r)])});
   old.forEach((o,n)=>{if(!used.has(n)&&meta[n])out.push(['remove',sec,meta[n],{}])})});return out}
 const _save47=save;save=function(){const P=pst(SRVPDC),nik=P&&P.nik;if(SRV.ready&&!SRV.busy&&S.v===SRVPDC&&nik&&XPD[nik]&&SRV.emp[nik]==='ok'){const e=DB[SRVPDC].find(x=>x.nik===nik),was=JSON.parse(XPD[nik].snap||'{}'),data={};
   Object.keys(XPF).forEach(k=>{if(String(e[k]==null?'':e[k])!==String(was[k]==null?'':was[k])&&!(k==='npwp'&&xMasked(e[k])))data[XPF[k]]=String(e[k]==null?'':e[k])});
+  /* the emergency contact, height and weight of Contact & Address are rows: the first of their list (QA, 08-12-2026) */
+  {const X=DB.__x[nik]=DB.__x[nik]||{},put=(k,row)=>{const L=X[k]=X[k]||[];if(L[0])Object.assign(L[0],row);else if(Object.values(row).some(v=>v!==''))L.push(row)},s_=v=>v==null?'':String(v);
+   if(['emg_name','emg_rel','emg_phone'].some(k=>s_(e[k])!==s_(was[k]))){if(s_(e.emg_name))put('emergency',{nama:s_(e.emg_name),rel:s_(e.emg_rel),telp:s_(e.emg_phone)});else if((X.emergency||[])[0])X.emergency.splice(0,1)}
+   if(['tinggi','berat'].some(k=>s_(e[k])!==s_(was[k])))put('physical',{tinggi:s_(e.tinggi),berat:s_(e.berat)})}
   const L_=xPdcChanges(nik);
   if(Object.keys(data).length||L_.length){/* the screen shows the server's data again after saving */
    setTimeout(()=>srvWork('Saving on the server…',async()=>{const bad=[];try{if(Object.keys(data).length){const x=await sapi('PUT','employees/'+e.id,{version:XPD[nik].v,data});XPD[nik].v=x.version}}catch(x){bad.push(x.message+(x.errors?' ('+Object.keys(x.errors).join(', ')+')':''))}
     for(const [kind,sec,m,d] of L_){try{if(kind==='add')await sapi('POST','employees/'+e.id+'/details',{section:sec,data:d});else await sapi('PUT','employees/'+e.id+'/details/'+m.id,{version:m.version,is_active:kind==='edit',data:kind==='edit'?d:{}})}catch(x){bad.push(sec+': '+x.message+(x.errors?' ('+Object.keys(x.errors).join(', ')+')':''))}}
-    delete SRV.emp[nik];await srvProfile(nik);return ()=>{render();toast(bad.length?'Some changes were not saved.':'Saved on the server.',bad.length?'err':undefined);if(bad.length)srvInfo('Not saved',bad)}}).then(f=>f&&f()),0)}
+    /* after "… saved." of the screen, a refusal says plainly that the change is undone (QA, 08-12-2026) */
+    delete SRV.emp[nik];await srvProfile(nik);return ()=>{render();toast(bad.length?'The server refused a change: it is undone on the screen. See the reason.':'Saved on the server.',bad.length?'err':undefined);if(bad.length)srvInfo('Not saved',bad)}}).then(f=>f&&f()),0)}
   /* nothing else may stay changed: the screen is put back until the server answers */
   SRV.xs[nik]=JSON.stringify(DB.__x[nik]);srvKeep(SRVPDC)}
  return _save47.apply(this,arguments)};
@@ -96,8 +104,8 @@ const _go47rec=go;go=function(r){if(r===SRVPDC)Object.keys(XRECS).forEach(k=>del
  * from the server; port 3100 had them in the browser. Without this the reports were empty (the user, 03-12-2026). */
 const XSED={st:''};
 function xSedLoad(){if(XSED.st)return XSED.st==='ok';XSED.st='wait';
- sapi('GET','employees/details?sections=family,education,id_card,job_experience,emergency&profiles=jobh,ostat,salary&more=1').then(d=>{const M={family:'family',education:'education',id_card:'idcard',emergency:'emergency',job_experience:'jobexp'};
-  (DB[SRVPDC]||[]).forEach(e=>{if(d.poh[e.nik])e.poh=d.poh[e.nik];if(d.more&&d.more[e.nik])xMore(e,d.more[e.nik]);const X=pmX(e.nik);Object.keys(M).forEach(s=>{X[M[s]]=(((d.details||{})[s]||{})[e.nik]||[]).map(z=>Object.assign({},z))});xHist(X,e,d.profiles);if(SRV.xs[e.nik]!==undefined)SRV.xs[e.nik]=JSON.stringify(X)});/* what came from the server is not a change on the screen */srvKeep(SRVPDC);XSED.st='ok'},
+ sapi('GET','employees/details?sections='+Object.keys(XPSM).join(',')+',other_status&profiles=jobh,ostat,salary&more=1').then(d=>{const M=XPSM;
+  (DB[SRVPDC]||[]).forEach(e=>{if(d.poh[e.nik])e.poh=d.poh[e.nik];if(d.more&&d.more[e.nik])xMore(e,d.more[e.nik]);const X=pmX(e.nik);Object.keys(M).forEach(s=>{X[M[s]]=(((d.details||{})[s]||{})[e.nik]||[]).map(z=>Object.assign({},z))});X.ostat=xMig(X.ostat).concat((((d.details||{}).other_status||{})[e.nik]||[]).map(z=>Object.assign({},z)));xHist(X,e,d.profiles);if(SRV.xs[e.nik]!==undefined)SRV.xs[e.nik]=JSON.stringify(X)});/* what came from the server is not a change on the screen */srvKeep(SRVPDC);XSED.st='ok'},
   er=>{XSED.st='err';XSED.err=er.message}).then(()=>{if(S.v==='/search_employee'||S.v==='/terminated_employee')render()});return false}
 const _seStdCard47=seStdCard;seStdCard=function(P,std){if(!SRV.ready||xSedLoad())return _seStdCard47.apply(this,arguments);
  return '<div class="card" style="margin-top:16px;padding:16px">'+(XSED.st==='err'?'<div class="banner" role="alert">'+esc(XSED.err||'')+'</div>':'<span class="mut" role="status">Loading the employee details from the server…</span>')+'</div>'};
@@ -107,7 +115,7 @@ const _go47sed=go;go=function(r){if(r==='/search_employee')XSED.st='';return _go
 const XHIST=new Set();
 function xHist(X,e,P){P=P||{};const g=k=>((P[k]||{})[e.nik]||[]).map(z=>Object.assign({},z));X.jobh=g('jobh');
  if(!X.jobh.length)X.jobh=[{pcn:'',tgl:e.tanggal_bergabung,efektif:e.tanggal_bergabung,tipe:'New Hire',jab:e.posisi,lvl:e.tingkat_jabatan,org:e.department,lok:e.lokasi_fisik,etype:e.tipe_karyawan}];
- X.ostat=g('ostat');X.salary=g('salary');xLokp(X,e)}
+ X.ostat=g('ostat').map(z=>Object.assign(z,{__mig:1})).concat((X.ostat||[]).filter(r=>!r.__mig));X.salary=g('salary');xLokp(X,e)}
 const xLokp=(X,e)=>{const H=X.jobh||[];if(H.length){const L=H.reduce((a,h)=>!a||String(h.efektif)>=String(a.efektif)?h:a,null);if(L&&!L.lokp)L.lokp=e.lokasi_payroll||''}};
 const _srvProfile47h=srvProfile;srvProfile=async function(nik){const out=await _srvProfile47h.apply(this,arguments);const e=(DB[SRVPDC]||[]).find(x=>x.nik===nik);
  if(e&&SRV.ready&&!XHIST.has(nik)){XHIST.add(nik);try{const d=await sapi('GET','employees/details?profiles=jobh,ostat,salary&employee='+encodeURIComponent(nik));xHist(pmX(nik),e,d.profiles);if(SRV.xs[nik]!==undefined)SRV.xs[nik]=JSON.stringify(pmX(nik));if(S.v===SRVPDC)render()}catch(_){XHIST.delete(nik)}}return out};

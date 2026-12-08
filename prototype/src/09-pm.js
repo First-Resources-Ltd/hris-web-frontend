@@ -354,3 +354,9 @@ CFG['/employee_movement'].onApprove=r=>{const e=empBy(r.nik);if(!e)return;const 
  e.updated_at=nowS();
  const X=pmX(e.nik);X.jobh.push({pcn:'PCN/2026/'+pad(r.id),tgl:String(r.created_at||TODAY).slice(0,10),efektif:r.tanggal_efektif,tipe:r.tipe_pcn,jab:e.posisi,lvl:e.tingkat_jabatan,org:e.department,lok:e.lokasi_fisik,etype:e.tipe_karyawan});
  diary(e,'Personnel Change (PCN)',before,e.posisi+' / '+e.department+' / '+e.tingkat_jabatan,r.tipe_pcn);return e.nama+' — PCN posted. Job History updated.'};
+
+/* Award Entry: choosing the Award Type fills Award Received from that type, unless the user typed another one (QA, 08-12-2026).
+ * Before, Award Received stayed empty in the form and was only filled when saved in the prototype. */
+document.addEventListener('change',e=>{const t=e.target;if(!t||t.name!=='kode_award'||!S.drawer||S.drawer.r!=='/award_entry')return;
+ const h=document.getElementsByName('hadiah')[0];if(!h)return;const ty=refFind('/award_type',t.value),v=(ty&&ty.hadiah)||'';
+ if(!h.value||h.value===h.dataset.auto){h.value=v;h.dataset.auto=v;h.dispatchEvent(new Event('input',{bubbles:true}))}},true);

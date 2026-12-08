@@ -33,7 +33,7 @@ const srvStat=c=>c&&(c.stc||(c.C||[]).some(x=>x.k==='status'))?'status':'aktif';
 function srvNames(route,r){((CFG[route]||{}).F||[]).forEach(f=>{if(f.type!=='ref')return;const m=(f.map||[]).filter(x=>x[0]!=='+');if(m[1]&&r[m[0]]!==undefined&&(r[m[1]]===undefined||r[m[1]]===''))r[m[1]]=nmOf(f.arg,r[m[0]])||''});return r}
 function srvMaster(route,x,i){const c=SRV.cols[route],r={};if(x.data)Object.keys(x.data).forEach(k=>{r[k]=srvVal(c.fields&&c.fields[k],x.data[k])});
  else{r.kode=x.record_key;r.nama=x.name||x.record_key;if(x.parent_key)r.parent=x.parent_key}
- if(r.kode===undefined&&!x.data)r.kode=x.record_key;r.id=x.id||-(i+1);r[srvStat(CFG[route])]=x.status||'Active';r.aktif=x.status||'Active';r.created_at=srvTime(x.created_at);r.updated_at=srvTime(x.updated_at);r.__v=x.version;return r}
+ if(r.kode===undefined&&!x.data)r.kode=x.record_key;r.id=x.id||-(i+1);r[srvStat(CFG[route])]=x.status||'Active';r.aktif=x.status||'Active';r.created_at=srvTime(x.created_at);r.updated_at=srvTime(x.updated_at||x.created_at);/* a new record: Updated is the time it was made, not empty (QA, 08-12-2026) */r.__v=x.version;return r}
 function srvTrx(route,x){const t=SRV.types[route],n=typeof NUMMAP!=='undefined'&&NUMMAP[route],r={id:x.id,nik:x.employee_no,nama:x.full_name,name:x.full_name,nama_lengkap:x.full_name,status:x.status,created_at:srvTime(x.created_at),created_by:x.created_by_name||'',approved_by:x.approved_by_name||'',posted_by:x.posted_by_name||'',approved_at:srvTime(x.approved_at),posted_at:srvTime(x.posted_at),canceled_reason:x.cancel_reason||'',__v:x.version,__hist:x.is_historical};
  Object.keys(x.data||{}).forEach(k=>{r[k]=srvVal(t.fields[k],x.data[k])});if(n)r[n[2]]=x.number||'';if(/^\d{4}-\d\d$/.test(r.periode||''))r.periode+='-01';return srvNames(route,r)}
 function srvData(fields,r){const o={};Object.keys(fields).forEach(k=>{const v=r[k];if(fields[k].secret&&/^•/.test(String(v||'')))return;o[k]=v==null?'':String(v)});
@@ -78,6 +78,10 @@ async function srvLoad(route){if(SRV.wait[route])return SRV.wait[route];
    else rows=(await srvAll('masters?collection='+encodeURIComponent(route))).map((x,i)=>srvNames(route,srvMaster(route,x,i)));
    const k=SRV.types[route]?route:dsOf(route);DB[k]=rows;if(k==='/trn_department'||k==='/trn_posisi'){srvLink();srvKeep('/trn_department');srvKeep('/trn_posisi')}else srvKeep(k);delete SRV.err[route]}
   catch(e){SRV.err[route]=e.message}finally{SRV.loaded[route]=1;SRV.lastLoad[route]=Date.now();delete SRV.wait[route]}})()}
+/* the lists of Personal Data Center on the server (section => list); other_status is merged with the migrated rows */
+const XPSM={family:'family',education:'education',id_card:'idcard',emergency:'emergency',job_experience:'jobexp',
+ training:'training',language:'language',skill:'skill',ex_organization:'exorg',other_attribute:'oattr',document:'docs',physical:'physical'};
+const xMig=L=>(L||[]).filter(r=>r&&r.__mig);
 /* the profile of one employee, when it is opened */
 async function srvProfile(nik){const e=DB[SRVPDC].find(x=>x.nik===nik);if(!e||SRV.emp[nik])return;SRV.emp[nik]='wait';
  try{const d=await sapi('GET','employees/'+e.id),x=d.employee,N=(r,k)=>nmOf(r,x[k])||((d.names||{})[r]||{})[x[k]]||'';
@@ -85,7 +89,11 @@ async function srvProfile(nik){const e=DB[SRVPDC].find(x=>x.nik===nik);if(!e||SR
    kode_etnis:x.ethnicity_code||'',kewarganegaraan:N('/negara','nationality_code'),golongan_darah:x.blood_type||'',email_kantor:x.work_email||'',email_pribadi:x.personal_email||'',no_telp_1:x.phone_1||'',no_telp_2:x.phone_2||'',telp_rumah:x.home_phone||'',alamat_ktp:x.id_card_address||'',
    alamat_domisili:x.domicile_address||'',kode_pos:x.postal_code||'',npwp:x.tax_number||'',cost_center:x.cost_center_code||'',homebase:x.homebase_code||'',poh:x.point_of_hire_code||'',kode_terminasi:x.termination_code||'',nik_lama:x.previous_employee_no||''});
   if(x.base_salary!=null&&x.base_salary!=='')e.upah=+x.base_salary;
-  const X=pmX(nik),M={family:'family',education:'education',id_card:'idcard',emergency:'emergency',job_experience:'jobexp'};Object.keys(M).forEach(s=>{X[M[s]]=((d.details||{})[s]||[]).map(z=>Object.assign({},z.data))});
+  const X=pmX(nik),M=XPSM;Object.keys(M).forEach(s=>{X[M[s]]=((d.details||{})[s]||[]).map(z=>Object.assign({},z.data))});
+  /* other status: the rows of the migration (read from profiles, marked __mig) stay before the rows saved here */
+  X.ostat=xMig(X.ostat).concat(((d.details||{}).other_status||[]).map(z=>Object.assign({},z.data)));
+  /* Contact & Address shows the first emergency contact, height and weight as fields of the employee (QA, 08-12-2026) */
+  const em=X.emergency[0]||{},ph=X.physical[0]||{};Object.assign(e,{no_telp_rumah:x.home_phone||'',emg_name:em.nama||'',emg_rel:em.rel||'',emg_phone:em.telp||'',tinggi:ph.tinggi==null?'':ph.tinggi,berat:ph.berat==null?'':ph.berat});
   SRV.emp[nik]='ok';SRV.xs[nik]=JSON.stringify(X);srvKeep(SRVPDC)}
  catch(err){SRV.emp[nik]=err.message}render()}
 
