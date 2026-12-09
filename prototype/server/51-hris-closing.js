@@ -97,6 +97,8 @@ function xcbRun(P){const S=P.sheet&&P.book?P.book[P.sheet]:null,F=S?xcbSheet(S):
  Object.keys(P.h).forEach(id=>{if(!old[id])onlyNew.push([id,P.h[id].name])});
  return {F,cols,items:[...items].sort(),tos,diff,per,onlyOld,onlyNew,both:Object.keys(old).filter(id=>P.h[id]).length,emp:new Set(diff.map(d=>d[0])).size}}
 
+/* the name and the category (method) of a salary item, from the master Salary Item, so a difference shows what to revise */
+const xcbIt=k=>refFind('/komponen_gaji',k)||{},xcbItName=k=>xcbIt(k).nama||'',xcbItCat=k=>{const m=xcbIt(k);return (m.metode||'')+(m.sistem?(m.metode?' (':'System (')+m.sistem+')':'')||'-'};
 SRVX[XCB]=r=>{const P=xp(r);P.per=P.per||(SRV.lastPer||TODAY.slice(0,7));P.tol=P.tol||1;
  if(!xLoad(r,xcbHris))return xWait(r,'Compare with Manual or Previous Payroll');
  const X=xcbRun(P),sheets=P.book?Object.keys(P.book):[];
@@ -111,10 +113,10 @@ SRVX[XCB]=r=>{const P=xp(r);P.per=P.per||(SRV.lastPer||TODAY.slice(0,7));P.tol=P
  const cards=[['Employees in both',X.both],['With a difference',X.emp],['Only in the file',X.onlyOld.length],['Only in HRIS',X.onlyNew.length]];
  h+='<div class="row" style="gap:12px;margin-bottom:16px;flex-wrap:wrap">'+cards.map(c=>'<div class="card" style="min-width:150px;padding:12px 16px"><div class="mut small">'+c[0]+'</div><div style="font-size:22px;font-weight:600">'+c[1]+'</div></div>').join('')+B('Download Excel','xcbxl',{sm:1,i:'download'})+'</div>';
  const PT=Object.entries(X.per).sort((a,b)=>b[1].n-a[1].n);
- h+='<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>Differences per item</b></div>'+xTable([['Item'],['Employees',1],['Old payroll',1],['HRIS',1],['HRIS − old',1]],PT.map(([t,q])=>'<tr class="click" data-act="xcbit" data-id="'+esc(t)+'"><td>'+esc(t)+(P.it===t?' ◂':'')+'</td><td class="r">'+q.n+'</td><td class="r">'+xAmt(q.a)+'</td><td class="r">'+xAmt(q.b)+'</td><td class="r">'+xAmt(q.b-q.a)+'</td></tr>'),'No difference.')+'</section>';
+ h+='<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>Differences per item</b></div>'+xTable([['Item'],['Item name'],['Category'],['Employees',1],['Old payroll',1],['HRIS',1],['HRIS − old',1]],PT.map(([t,q])=>'<tr class="click" data-act="xcbit" data-id="'+esc(t)+'"><td>'+esc(t)+(P.it===t?' ◂':'')+'</td><td>'+esc(xcbItName(t))+'</td><td>'+esc(xcbItCat(t))+'</td><td class="r">'+q.n+'</td><td class="r">'+xAmt(q.a)+'</td><td class="r">'+xAmt(q.b)+'</td><td class="r">'+xAmt(q.b-q.a)+'</td></tr>'),'No difference.')+'</section>';
  const q=(P.q||'').toLowerCase(),D=X.diff.filter(d=>(!P.it||d[2]===P.it)&&(!q||(d[0]+' '+d[1]).toLowerCase().includes(q))),PS=25,pg=Math.min(P.pg||1,Math.max(1,Math.ceil(D.length/PS)));
  h+='<section class="card" style="overflow:hidden;margin-bottom:16px"><div class="tbar"><b>Differences per employee</b>'+(P.it?B('All items','xcbit',{sm:1,id:''}):'')+'<div class="sin">'+ic('search',16)+'<input data-chg="xcbq" placeholder="NIK or name" value="'+esc(P.q||'')+'"></div><span class="mut small">'+D.length+' line(s)</span></div>'+
-  xTable([['Employee ID'],['Name'],['Item'],['Old payroll',1],['HRIS',1],['HRIS − old',1]],D.slice((pg-1)*PS,pg*PS).map(d=>'<tr><td>'+esc(d[0])+'</td><td>'+esc(d[1])+'</td><td>'+esc(d[2])+'</td><td class="r">'+xAmt(d[3])+'</td><td class="r">'+xAmt(d[4])+'</td><td class="r">'+xAmt(d[5])+'</td></tr>'),'No difference.')+
+  xTable([['Employee ID'],['Name'],['Item'],['Item name'],['Category'],['Old payroll',1],['HRIS',1],['HRIS − old',1]],D.slice((pg-1)*PS,pg*PS).map(d=>'<tr><td>'+esc(d[0])+'</td><td>'+esc(d[1])+'</td><td>'+esc(d[2])+'</td><td>'+esc(xcbItName(d[2]))+'</td><td>'+esc(xcbItCat(d[2]))+'</td><td class="r">'+xAmt(d[3])+'</td><td class="r">'+xAmt(d[4])+'</td><td class="r">'+xAmt(d[5])+'</td></tr>'),'No difference.')+
   '<div class="tbar">'+B('Previous','xcbpg',{sm:1,id:pg-1,dis:pg<=1})+'<span class="mut small">Page '+pg+' of '+Math.max(1,Math.ceil(D.length/PS))+'</span>'+B('Next','xcbpg',{sm:1,id:pg+1,dis:pg*PS>=D.length})+'</div></section>';
  if(X.onlyOld.length||X.onlyNew.length)h+='<section class="card" style="margin-bottom:16px"><b>Not in both</b><p class="small">Only in the file: '+esc(X.onlyOld.slice(0,30).map(x=>x[0]+' '+x[1]).join(', ')||'-')+(X.onlyOld.length>30?' …':'')+'</p><p class="small">Only in HRIS: '+esc(X.onlyNew.slice(0,30).map(x=>x[0]+' '+x[1]).join(', ')||'-')+(X.onlyNew.length>30?' …':'')+'</p></section>';
  h+='<section class="card" style="overflow:hidden"><div class="tbar"><b>Columns of the file and the item of HRIS</b><span class="mut small">A code of HRIS is chosen when it is the same; the choice is kept in this browser.</span></div>'+
@@ -130,8 +132,8 @@ ACT.xcbit=id=>{const P=xp(XCB);P.it=P.it===id?'':id;P.pg=1;render()};
 ACT.xcbpg=id=>{xp(XCB).pg=+id;render()};
 ACT.xcbxl=()=>{const P=xp(XCB),X=xcbRun(P);if(!X)return;
  saveXlsx('Compare with previous payroll '+P.per,xlsxBuild([
-  {name:'Per item',rows:[['Item','Employees','Old payroll','HRIS','HRIS - old']].concat(Object.entries(X.per).map(([t,q])=>[t,q.n,q.a,q.b,q.b-q.a])),opt:{head:1,freeze:1}},
-  {name:'Per employee',rows:[['Employee ID','Name','Item','Old payroll','HRIS','HRIS - old']].concat(X.diff),opt:{head:1,freeze:1,textCols:[0]}},
+  {name:'Per item',rows:[['Item','Item name','Category','Employees','Old payroll','HRIS','HRIS - old']].concat(Object.entries(X.per).map(([t,q])=>[t,xcbItName(t),xcbItCat(t),q.n,q.a,q.b,q.b-q.a])),opt:{head:1,freeze:1}},
+  {name:'Per employee',rows:[['Employee ID','Name','Item','Item name','Category','Old payroll','HRIS','HRIS - old']].concat(X.diff.map(d=>[d[0],d[1],d[2],xcbItName(d[2]),xcbItCat(d[2]),d[3],d[4],d[5]])),opt:{head:1,freeze:1,textCols:[0]}},
   {name:'Not in both',rows:[['Employee ID','Name','Where']].concat(X.onlyOld.map(x=>[x[0],x[1],'Only in the file']),X.onlyNew.map(x=>[x[0],x[1],'Only in HRIS'])),opt:{head:1,textCols:[0]}},
   {name:'Columns',rows:[['Column of the file','Item of HRIS']].concat(X.cols.map(c=>[c.code+' - '+c.name,c.to||'(not compared)'])),opt:{head:1}}]))};
 

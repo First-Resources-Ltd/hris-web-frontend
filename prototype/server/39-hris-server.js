@@ -71,7 +71,7 @@ async function srvLists(){const B_=await sapi('GET','masters/bundle');
  /* in the order they were added, as on port 3100: the first record is the default of some screens */
  Object.keys(B_).forEach(k=>{DB[dsOf(k)]=B_[k].rows.map((x,i)=>srvMaster(k,x,i)).sort((a,b)=>(a.id>0&&b.id>0)?a.id-b.id:0)});Object.keys(B_).forEach(k=>DB[dsOf(k)].forEach(r=>srvNames(k,r)));srvLink()}
 /* Organization - Job Title: the form uses the row of Organization - Location */
-function srvLink(){const A=DB['/trn_department']||[];A.forEach(r=>{r.id_trn_department=r.id});(DB['/trn_posisi']||[]).forEach(r=>{const d=A.find(x=>x.kode_department===r.kode_department&&x.kode_lokasi===r.kode_lokasi);if(d)r.id_trn_department=d.id})}
+function srvLink(){const A=DB['/trn_department']||[],M=new Map();A.forEach(r=>{r.id_trn_department=r.id;const c=r.kode_department+''+r.kode_lokasi;if(!M.has(c))M.set(c,r)});(DB['/trn_posisi']||[]).forEach(r=>{const d=M.get(r.kode_department+''+r.kode_lokasi);if(d)r.id_trn_department=d.id})}
 async function srvEmps(){DB[SRVPDC]=(await sapi('GET','employees/options')).map(srvEmp);SRV.emp={};SRV.xs={};DB.__x={}}
 async function srvLoad(route){if(SRV.wait[route])return SRV.wait[route];
  return SRV.wait[route]=(async()=>{try{let rows;if(SRV.types[route])rows=(await srvAll('transactions?with_data=1&type='+encodeURIComponent(route))).map(x=>srvTrx(route,x));
@@ -146,17 +146,20 @@ ACT.delok=srvDel;doBulk=function(route,act){if(act==='Delete')srvDel();else srvN
 const SRVACT={Approve:['approve','Open'],Post:['post','Approved'],Unpost:['unpost','Posted'],Unapprove:['unapprove','Approved'],Cancel:['cancel','Open']};
 const _trxAskSrv=trxAsk;trxAsk=function(route,ids,act){if(!SRV.types[route]||!SRVACT[act]){act==='Delete'?srvDel():srvNot();return}
  const L_=ids.filter(id=>(rowOf(route,id)||{}).status===SRVACT[act][1]);if(!L_.length){toast(act+' is not possible for the status of the selected records.','err');return}
+ /* Policy PCN "Enable to change Effective Date when Posting PCN" (the user, 09-12-2026): one PCN at a time, with its date */
+ if(act==='Post'&&route==='/employee_movement'&&(pol('emp')||{}).pcn_post_date==='Yes'&&L_.length===1){const r=rowOf(route,L_[0]);openModal({k:'pmf',t:'Post PCN '+(r.no_pcn||r.nomor||''),sub:'The policy allows changing the effective date when posting. The server checks the rules again with this date.',fs:'Effective Date*#eff:date',vals:{eff:r.tanggal_efektif},act:'srvpostdate',ctx:{route,ids:L_},ok:'Post',i:'check'});return}
  if(['Unpost','Unapprove','Cancel'].includes(act)){openModal({k:'pmf',t:act+' '+L_.length+' record(s)?',fs:'Reason*#reason:area',act:'srvreason',ctx:{route,ids:L_,act},ok:act,d:1,i:'undo'});return}
  openModal({k:'confirm',t:act+' '+L_.length+' record(s)?',b:act==='Post'?'The server checks the rules again and posts each record.':'The server checks the rules again. When the policy posts on approval, the records are also posted.',ok:act,act:'trxok',r:route,id:act+'|'+L_.join(','),i:'check'})};
 PMOK.srvreason=(o,M)=>trxDo(M.ctx.route,M.ctx.ids,M.ctx.act,o.reason);
-trxDo=function(route,ids,act,reason){const A=SRVACT[act];S.modal=null;if(!SRV.types[route]||!A){act==='Delete'?srvDel():srvNot();return}
+PMOK.srvpostdate=(o,M)=>trxDo(M.ctx.route,M.ctx.ids,'Post','',{effective_date:o.eff});
+trxDo=function(route,ids,act,reason,extra){const A=SRVACT[act];S.modal=null;if(!SRV.types[route]||!A){act==='Delete'?srvDel():srvNot();return}
  const L_=ids.map(id=>rowOf(route,id)).filter(r=>r&&r.status===A[1]);render();
  /* PCN: per employee in the order of the effective date, one at a time, because the server takes them in that order */
  const inOrder=route==='/employee_movement';if(inOrder)L_.sort((a,b)=>String(a.tanggal_efektif).localeCompare(String(b.tanggal_efektif))||(+a.id||0)-(+b.id||0));
  /* four records at a time; the server saves each one on its own, so a refused record does not stop the others */
  srvWork(act+'…',async()=>{let n=0,nSk=0,next=0,lost=false;const bad=[],okR=[];
   const one=async()=>{while(!lost&&next<L_.length){const r=L_[next++];
-    try{const x=await sapi('POST','transactions/'+r.id+'/'+A[0],Object.assign({version:r.__v},reason?{reason}:{}));n++;okR.push(r);if(x&&x.salary_change)nSk++}
+    try{const x=await sapi('POST','transactions/'+r.id+'/'+A[0],Object.assign({version:r.__v},reason?{reason}:{},extra||{}));n++;okR.push(r);if(x&&x.salary_change)nSk++}
     catch(e){bad.push((r.nama||r.nik)+': '+e.message);if(!e.status)lost=true}}};
   await Promise.all(inOrder?[one()]:[one(),one(),one(),one()]);
   /* PCN: the server approves and unapproves its salary change with it (the user, 04-12-2026); Post still posts it here after the PCN */
@@ -201,8 +204,12 @@ addEventListener('pageshow',e=>{if(e.persisted)location.reload()});
 
 /* ---------- start ---------- */
 CFG['/salary_by_schedule'].t='trx';SRVMORE.forEach(r=>{if(CFG[r]){CFG[r].t='list';LIVE.add(r)}});
+const SRVPRE={t:0,p:{}},_sapiPre=sapi;
+sapi=function(m,u,b){const p=m==='GET'&&b===undefined&&SRVPRE.p[u];if(p){delete SRVPRE.p[u];if(Date.now()-SRVPRE.t<30000)return p}return _sapiPre.apply(this,arguments)};
 async function srvBoot(){const root=document.getElementById('root');root.innerHTML='<p role="status" style="padding:40px;font:15px system-ui,sans-serif">Loading data from the HRIS server…</p>';
  try{const me=await sapi('GET','auth/me');if(me.must_change_password){location.replace('/');return}
+  /* Speed: the lists of the start are asked at once, side by side; each is used once, during this start only */
+  SRVPRE.t=Date.now();['transactions/types','masters/bundle','masters/collections','policies','modules','employees/options'].forEach(u=>{const p=_sapiPre('GET',u);p.catch(()=>{});SRVPRE.p[u]=p});
   SRV.me=me;SRV.last=SRV.sent=Date.now();try{window.localStorage.setItem(SRVKEY,String(SRV.last))}catch(e){}
   /* an empty start: no sample data and no data of the browser */
   DB={};Object.keys(CFG).forEach(k=>{DB[dsOf(k)]=[]});Object.assign(DB,{perms:{},payruns:[],thr:[],leaveBal:[],medBal:[],att:[],so:[],policy:{},audit:[],__x:{}});srvUser();
@@ -211,5 +218,5 @@ async function srvBoot(){const root=document.getElementById('root');root.innerHT
   S.auth=true;S.P={};
   /* a refresh stays on the menu that was open (its address after #), the user, 03-12-2026 */
   const hv=(()=>{try{return decodeURIComponent(location.hash||'').replace(/^#/,'')}catch(e){return ''}})();S.v=hv&&hv[0]==='/'&&(CFG[hv]||IDX[hv])?hv:'/dashboard';
-  srvKeepAll();render();srvKeepAll();SRV.ready=true;if(S.v!=='/dashboard')setTimeout(()=>{try{go(S.v)}catch(e){render()}},0)}
+  SRVPRE.p={};srvKeepAll();render();srvKeepAll();SRV.ready=true;if(S.v!=='/dashboard')setTimeout(()=>{try{go(S.v)}catch(e){render()}},0)}
  catch(e){console.error(e);if(SRV.me||e.status===0||e.status>=400){root.innerHTML='<div style="max-width:560px;margin:80px auto;padding:24px;font:15px/1.5 system-ui,sans-serif"><h1 style="font-size:20px">HRIS could not be opened</h1><p>'+esc(e.message)+'</p><p>Nothing was changed. Reload this page to try again.</p></div>'}}}

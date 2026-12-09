@@ -39,7 +39,7 @@ const _optsFor37pt=optsFor;optsFor=function(f,cur){const o=_optsFor37pt.apply(th
 const lvlCodes37=()=>(DB['/tingkat_jabatan']||[]).filter(x=>x.aktif!=='Inactive').map(x=>String(x.kode)).sort((a,b)=>a.localeCompare(b,'en',{numeric:true}));
 const lvlRank37=k=>lvlCodes37().indexOf(k);
 /* a contract extension starts on the PCN effective date (the user, 03-12-2026) */
-const ctrStart37=(e,ef)=>ef||TODAY;
+const ctrStart37=(e,ef)=>(pol('emp').pcn_contract_start==='No'&&e&&e.kontrak_akhir)?dAdd(e.kontrak_akhir,1):(ef||TODAY)/* Policy PCN: No = the day after the current contract (the user, 09-12-2026) */;
 const _inp37pc=inp;inp=function(f,v,err){const isP=S.drawer&&S.drawer.r==='/employee_movement'&&!S.modal;
  if(isP&&/^kontrak_/.test(f.k)){const cur=drawerCur(),t=pcnT37(cur.tipe_pcn);
   if(t.r_contract!=='Yes')return '<input type="hidden" name="'+f.k+'" value="">';const e=cur.nik&&empBy(cur.nik),st=ctrStart37(e,cur.tanggal_efektif),n=+cur.kontrak_bulan||0,end=n?dAdd(mAdd(st,n),-1):'';

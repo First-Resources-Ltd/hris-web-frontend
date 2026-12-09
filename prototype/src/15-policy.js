@@ -1,7 +1,7 @@
 /* ===== Policy per module (Blue "Policy/Preference" + Crystal setup) — every setting drives a function ===== */
 const POST2=['Approve then Post','Post on approval'];
 const POLDEF={
- emp:{num:{empid:{method:'Automatic',fmt:'{YYYY}{MM}',dig:4,reset:'Never'},pcn:{fmt:'PCN/{YYYY}/',dig:4,reset:'Yearly'},vio:{fmt:'VIO/{YYYY}/',dig:4,reset:'Yearly'},awd:{fmt:'AWD/{YYYY}/',dig:4,reset:'Yearly'}},post_pcn:POST2[0],jt_org:'No',post_ne:POST2[0],post_va:POST2[0],ne_exp:'Yes',remind:30},
+ emp:{num:{empid:{method:'Automatic',fmt:'{YYYY}{MM}',dig:4,reset:'Never'},pcn:{fmt:'PCN/{YYYY}/',dig:4,reset:'Yearly'},vio:{fmt:'VIO/{YYYY}/',dig:4,reset:'Yearly'},awd:{fmt:'AWD/{YYYY}/',dig:4,reset:'Yearly'}},post_pcn:POST2[0],pcn_lim:'No',pcn_lim_day:0,pcn_appr_past:'No',pcn_post_date:'No',pcn_contract_start:'Yes',pcn_kpp:'Postponed 1 month',pcn_bpjstk:'Same as PCN effective date',jt_org:'No',post_ne:POST2[0],post_va:POST2[0],ne_exp:'Yes',remind:30},
  pay:{num:{sk:{fmt:'PS/{YYYY}/',dig:4,reset:'Yearly'}},prorate:'Calendar days',round:'None',payday:25,post_sk:POST2[0],post_oi:POST2[0]},
  pph:{def:'PPh Gross',per_emp:'Yes',a1:{fmt:'1.1-{YY}.12-',dig:7,reset:'Yearly'}},
  lv:{num:{lv:{fmt:'LV/{YYYY}/',dig:4,reset:'Yearly'}},days:12,elig:12,half:'Yes',notice:0,post_lv:POST2[0]},
@@ -12,6 +12,7 @@ const POLPAGES=[
  {k:'emp',r:'/policy_personnel',t:'Personnel Policy',d:'Numbering, approval & posting of personnel transactions and reminders.',tabs:[
   {l:'Numbering',num:[['empid','Employee ID','New Employee (on posting)',1],['pcn','PCN Number','Personnel Change (PCN)'],['vio','Violation Number','Violation'],['awd','Award Number','Award']]},
   {l:'Approval & Posting',f:'PCN posting#post_pcn:sel='+POST2+'|Job Title follows Organization (only the job titles of Job Title by Organization)#jt_org:sel=No,Yes|New Employee posting#post_ne:sel='+POST2+'|New Employee work experience required (not for a fresh graduate or rehire)#ne_exp:bool|Violation and Award posting#post_va:sel='+POST2,use:'Personnel Change (PCN), New Employee, Violation, Award'},
+  {l:'Effective Date PCN',f:'Limitation PCN Effective Date#pcn_lim:sel=No,Yes|PCN Effective Date from day 1 to (day of the month)#pcn_lim_day:num|Not allow to approve PCN that already past the effective date#pcn_appr_past:sel=No,Yes|Enable to change Effective Date when Posting PCN#pcn_post_date:sel=No,Yes|Set PCN Effective Date as Contract Start Date (No = the day after the current contract)#pcn_contract_start:sel=Yes,No|If PPh 21 has been processed, effective date of KPP changes#pcn_kpp:sel=Same as PCN effective date,Postponed 1 month|If BPJS Ketenagakerjaan has been processed, effective date of BPJS TK changes#pcn_bpjstk:sel=Same as PCN effective date,Postponed 1 month',use:'Personnel Change (PCN): save, approve, post; KPP and BPJS TK registrations'},
   {l:'Other Setting',f:'Contract and warning reminder (days before due)#remind:num',use:'Dashboard › Due Tasks'}]},
  {k:'pay',r:'/policy_payroll',t:'Payroll Policy',d:'Proration, rounding, payment date, SK numbering and posting for payroll.',tabs:[
   {l:'Calculation',f:'Proration for joiners and leavers#prorate:sel=None (full month),Calendar days,Working days|Rounding of take home pay#round:sel=None,Rp 100,Rp 1.000|Default payment day#payday:num',use:'Monthly Salary (process and payment)'},

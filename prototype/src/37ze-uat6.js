@@ -110,9 +110,10 @@ const _optsFor37pa=optsFor;optsFor=function(f,cur){const o=_optsFor37pa.apply(th
  if(o.after_department&&String(o.after_department)===String(e.kode_department||'')&&(!o.after||String(t.r_nochange||'').split(',').includes('after_department')))o.after_department='';
  if(eq&&!t.r_to&&t.r_contract!=='Yes'&&!['after_company','after_location','after_payroll_location','after_department','after','after_level','after_type'].some(k=>o[k]))return {nik:'All proposed data is the same as the current data of this employee, so nothing would change. Check that the file has the new data.'};
  if(t.r_to&&o.after_type&&o.after_type!==t.r_to)return {after_type:o.tipe_pcn+' changes the type to '+t.r_to+' (PCN Type master). Use that code or leave it empty.'};
+ {const P_=pol('emp'),d_=+String(o.tanggal_efektif||'').slice(8,10);if(P_.pcn_lim==='Yes'&&+P_.pcn_lim_day>0&&d_>+P_.pcn_lim_day)E.tanggal_efektif='The policy allows an effective date from day 1 to day '+P_.pcn_lim_day+' of a month.'}
  if(t.r_contract!=='Yes'){['kontrak_mulai','kontrak_bulan','kontrak_selesai'].forEach(k=>{if(o[k]!==''&&o[k]!=null)E[k]='Only for a contract extension. Leave it empty for '+o.tipe_pcn+'.'});return E}
  if(+o.kontrak_bulan>0){const st=ctrStart37(e,o.tanggal_efektif),end=dAdd(mAdd(st,+o.kontrak_bulan),-1);
-  if(o.kontrak_mulai&&o.kontrak_mulai!==st)E.kontrak_mulai='The contract starts on '+dmy31(st)+' (Effective Date)'+'. Correct it or leave it empty.';
+  if(o.kontrak_mulai&&o.kontrak_mulai!==st)E.kontrak_mulai='The contract starts on '+dmy31(st)+(pol('emp').pcn_contract_start==='No'?' (the day after the current contract)':' (Effective Date)')+'. Correct it or leave it empty.';
   else if(o.kontrak_selesai&&o.kontrak_selesai!==end)E.kontrak_selesai='With '+o.kontrak_bulan+' month(s) the contract ends on '+dmy31(end)+'. Correct it or leave it empty.'}
  return E}})();
 optsFrom37('/leave_adjust','tahun',()=>{const y=+TODAY.slice(0,4);return [y-1,y,y+1].map(String)});

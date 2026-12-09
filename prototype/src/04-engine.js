@@ -51,7 +51,12 @@ function addRow(route,o){const c=CFG[route]||{};DB[route]=DB[route]||[];o.id=nex
 const rk=r=>(CFG[r]&&CFG[r].rk)||'kode',rn=r=>(CFG[r]&&CFG[r].rn)||'nama';
 const refRows=r=>(DB[r]||[]).filter(x=>x.status!=='Inactive'&&x.aktif!=='Inactive');
 const refLabel=(r,x)=>CFG[r]&&CFG[r].rl?CFG[r].rl(x):(rk(r)===rn(r)?x[rk(r)]:x[rk(r)]+' - '+x[rn(r)]);
-const refFind=(r,v)=>(DB[r]||[]).find(x=>String(x[rk(r)])===String(v));
+/* Speed (the user, 09-12-2026): a code is found by an index of its list, not by reading the whole list each time.
+ * The index is made again when the list is another array or has another length; a found row is checked again. */
+const REFIX4=new Map(),refFind0=(r,v)=>(DB[r]||[]).find(x=>String(x[rk(r)])===String(v));
+const refFind=(r,v)=>{const A=DB[r];if(!A||!A.length||v===undefined||v===null)return refFind0(r,v);let I=REFIX4.get(r);
+ if(!I||I.a!==A||I.n!==A.length){const k=rk(r),m=new Map();A.forEach(x=>{const c=String(x[k]);if(!m.has(c))m.set(c,x)});I={a:A,n:A.length,k,m};REFIX4.set(r,I)}
+ const x=I.m.get(String(v));if(x&&String(x[I.k])===String(v))return x;return x?refFind0(r,v):undefined};
 
 /* ===== state ===== */
 const S={v:'/personal_data_center',open:new Set(),col:false,dd:null,mob:false,auth:true,P:{},drawer:null,modal:null,cmd:null};
