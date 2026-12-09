@@ -1,0 +1,310 @@
+/* ===== Business Trip · Business Trip Request, Accommodation & Transport and Realisation, as in the old HRIS app (the user, 09-12-2026) =====
+   Old app: lib/modules/ess/om_transaction/{dinas_reservation, transport_accommodation} (spec: recruitment-parity/specs/spec-bt-A-list-at-realisation.md).
+   API: the old routes of hris-backend through /hris-api/business-trip/ (BusinessTripController): GET trn_dinas, dinas_request/reschedule/approvals,
+   PATCH dinas_request/reschedule/decision, GET|PATCH dinas_realization, PATCH dinas_realization_cancel, GET dinas_types.
+   Rights (User Group): menu /ess_dinas_reservation (view) + Add (create) / Edit (edit, reschedule) / Approve (confirm) / Delete (cancel) /
+   Unpost (refund) / Post (finish); menu /ess_transport_accommodation (view) + Edit (book, edit) / Add (create_room) / Post (issue, close) /
+   Delete (cancel). The detail of a trip is in 101, the create wizard in 102. Texts are those of the old screens. */
+const BTREQ='/ess_dinas_reservation',BTOM='/ess_transport_accommodation';
+/* the old access keys → the HRIS menu buttons (BusinessTripAccess::ACTIONS) */
+const BTKEY={
+ 'ess.view':[BTREQ,null],'ess.create':[BTREQ,'Add'],'ess.create_for_all':[BTREQ,'Add'],'ess.create_guest':[BTREQ,'Add'],'ess.edit':[BTREQ,'Edit'],
+ 'ess.reschedule':[BTREQ,'Edit'],'ess.confirm':[BTREQ,'Approve'],'ess.cancel':[BTREQ,'Delete'],'ess.refund':[BTREQ,'Unpost'],'ess.finish':[BTREQ,'Post'],
+ 'om.view':[BTOM,null],'om.book':[BTOM,'Edit'],'om.edit':[BTOM,'Edit'],'om.create_room':[BTOM,'Add'],'om.issue':[BTOM,'Post'],'om.close_trip':[BTOM,'Post'],
+ 'om.cancel':[BTOM,'Delete'],'om.cancel_trip':[BTOM,'Delete'],'om.create':[BTOM,'Add']};
+const btCan=k=>{const m=BTKEY[k];if(!m)return false;return canMenu(m[0])&&(!m[1]||xBtn(m[0],m[1]))};
+/* ---------- labels, tones and formats of the old app (DinasTone, omStatusChip, dinasStatusText) ---------- */
+const BTTONE={blue:['#1D4ED8','#EFF5FF','#BFD3FE','#2563EB'],amber:['#92400E','#FFFBEB','#FDE68A','#D97706'],green:['#166534','#F0FDF4','#BBF7D0','#16A34A'],
+ red:['#B91C1C','#FEF2F2','#FECACA','#DC2626'],grey:['#334155','#F1F4F8','#DCE1EA','#64748B']};
+const btPill=(t,k,tip)=>{const c=BTTONE[k]||BTTONE.grey;return '<span class="bt-pill" style="color:'+c[0]+';background:'+c[1]+';border-color:'+c[2]+'"'+(tip?' title="'+esc(tip)+'"':'')+'>'+esc(t)+'</span>'};
+const btChipTone=t=>{const s=String(t||'').toLowerCase();return /reject|cancel/.test(s)?'red':(s.includes('issued')||s.startsWith('approved')||s==='finished')?'green':s.includes('booked')?'blue':'amber'};
+const btStatusChip=(t,tip)=>btPill(t||'-',btChipTone(t),tip);
+const BTSTATUS=[['Pending Superior','Waiting Leader'],['Pending OM','Waiting Office Management'],['Approved','Approved'],['Finished','Finished'],['Rejected','Rejected'],['Canceled','Canceled']];
+const btIsCand=t=>!!(t&&t.kode_candidate);
+const btStatusText=t=>{const s=t&&t.status;if(!s)return '-';if(s==='Pending Superior')return 'Waiting Leader';if(s==='Pending OM')return 'Waiting Office Management';
+ if(s==='Approved')return btIsCand(t)?'Approved by OM':btYes(t.is_golden_ticket)||t._golden?'Approved (Golden ticket)':'Approved by Manager';
+ if(s==='Canceled')return btIsCand(t)?'Canceled by OM':'Canceled by Employee';return s};
+const btNext=s=>({'Pending Superior':'The leader needs to approve this trip','Pending OM':'Office Management needs to approve this trip','Approved':'Booking handled by Office Management',
+ 'Rejected':'Open the trip to see the reason','Canceled':'Open the trip to see the reason'})[s]||'';
+const btEmpty=v=>v==null||v===''||v==='null'||v==='-';
+const BTMON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'],BTMONL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const btDate=v=>{if(btEmpty(v))return null;const s=String(v),d=new Date(/T/.test(s)?s:s.length>10?s.replace(' ','T'):s+'T00:00:00');return isNaN(d)?null:d};
+const btD=(v,yy)=>{const d=btDate(v);if(!d)return btEmpty(v)?'-':String(v);return String(d.getDate()).padStart(2,'0')+' '+BTMON[d.getMonth()]+(yy===0?'':' '+(yy?String(d.getFullYear()).slice(2):d.getFullYear()))};
+const btDTm=v=>{const d=btDate(v);if(!d)return btEmpty(v)?'-':String(v);return btD(v)+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0')};
+const btRp=v=>v==null||v===''?'-':'Rp '+Math.round(+v||0).toLocaleString('id-ID');
+const btYmd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const btTraveller=t=>btIsCand(t)?'Candidate '+((t.candidate||{}).nama||t.nama_candidate||'-'):btYes(t.employee_travels)?(t.nama_employee||'-'):'Guest trip, sponsor '+(t.nama_employee||'-');
+const btTravellerLabel=t=>btIsCand(t)?'Candidate '+((t.candidate||{}).nama||t.nama_candidate||'-')+' ('+t.kode_candidate+')':btYes(t.employee_travels)?(t.nama_employee||'-')+' ('+t.nik+')':'Guest trip, sponsor '+(t.nama_employee||'-')+' ('+t.nik+')';
+const btReapproval=t=>btYes(t.ever_approved_final)&&/^Pending/.test(t.status||'');
+const btClosed=t=>['Rejected','Canceled','Finished'].includes(t&&t.status);
+/* a message of the server in the toast of the old app */
+const btOops=e=>toast('Oops! Something went wrong. '+esc(e&&e.message||e),'err');
+{[['bed','<path d="M2 20V8M2 16h20M22 20v-8a2 2 0 0 0-2-2H10v6"/><circle cx="6" cy="12" r="2"/>'],['ticket','<path d="M3 9a3 3 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a3 3 0 0 0 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M13 5v2M13 11v2M13 17v2"/>'],
+  ['replay','<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5"/>'],['undo','<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>'],['hist','<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/>'],
+  ['eventr','<rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4M8 2v4M3 10h18M9 16h6M13 14l2 2-2 2"/>'],['clip','<path d="m21.4 11-9.2 9.2a6 6 0 0 1-8.5-8.5l9.2-9.2a4 4 0 0 1 5.7 5.7l-9.2 9.2a2 2 0 0 1-2.8-2.8l8.5-8.5"/>'],
+  ['flag','<path d="M4 22V4a1 1 0 0 1 1-1h12l-2 5 2 5H5"/>'],['luggage','<rect x="6" y="6" width="12" height="15" rx="2"/><path d="M9 6V3h6v3M10 10v7M14 10v7"/>'],['mon','<path d="M2 12h20M12 2v20"/>'],
+  ['receipt','<path d="M4 2v20l3-2 3 2 3-2 3 2 3-2 2 2V2l-2 2-3-2-3 2-3-2-3 2z"/><path d="M8 8h8M8 12h8M8 16h5"/>'],['dots','<circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>'],
+  ['hour','<path d="M5 22h14M5 2h14M17 22v-4.2a2 2 0 0 0-.6-1.4L12 12l-4.4 4.4a2 2 0 0 0-.6 1.4V22M7 2v4.2a2 2 0 0 0 .6 1.4L12 12l4.4-4.4a2 2 0 0 0 .6-1.4V2"/>'],
+  ['refresh','<path d="M21 12a9 9 0 1 1-3-6.7L21 8M21 3v5h-5"/>'],['xx','<path d="M18 6 6 18M6 6l12 12"/>'],['tune','<path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/>'],
+  ['taskok','<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>'],['info','<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>'],['lock','<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>'],
+  ['warn','<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3z"/><path d="M12 9v4M12 17h.01"/>'],['money','<rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/>'],
+  ['trash','<path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/>']].forEach(([k,v])=>{if(!IC[k])IC[k]=v});
+ const s=document.createElement('style');s.textContent=
+ '.bt-pill{display:inline-flex;align-items:center;gap:4px;border:1px solid;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;white-space:nowrap;line-height:1.45}'+
+ '.bt-split{display:flex;gap:12px;align-items:flex-start}.bt-left{width:340px;flex:none}.bt-right{flex:1;min-width:0}@media(max-width:1199px){.bt-left{width:320px}}'+
+ '@media(max-width:999px){.bt-split{display:block}.bt-left{width:auto}.bt-split.sel .bt-left{display:none}.bt-split:not(.sel) .bt-right{display:none}}'+
+ '.bt-lp{background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:12px}.bt-tb{display:flex;gap:6px;align-items:center;margin-bottom:10px}.bt-tb input{flex:1;min-width:0}'+
+ '.bt-ib{all:unset;cursor:pointer;position:relative;display:grid;place-items:center;width:34px;height:34px;border:1px solid #E2E8F0;border-radius:10px;color:#475569;background:#fff}.bt-ib:hover{background:#F8FAFC}.bt-ib.on{border-color:#2563EB;color:#2563EB}.bt-ib:focus-visible{outline:2px solid #2563EB}'+
+ '.bt-ib b{position:absolute;top:-6px;right:-6px;background:#2563EB;color:#fff;border-radius:999px;font-size:10px;min-width:16px;height:16px;display:grid;place-items:center;padding:0 3px}'+
+ '.bt-mg{font-size:11px;font-weight:700;color:#64748B;margin:12px 2px 6px;text-transform:none}.bt-mg:first-child{margin-top:0}'+
+ '.bt-tile{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;border:1px solid #E2E8F0;border-radius:10px;padding:10px;margin-bottom:8px;background:#fff}.bt-tile:hover{border-color:#BFDBFE}.bt-tile.on{background:#EFF6FF;border-color:#BFDBFE}.bt-tile:focus-visible{outline:2px solid #2563EB}'+
+ '.bt-tile .t1{display:flex;gap:6px;align-items:center}.bt-tile .tt{flex:1;min-width:0;font-size:12.5px;font-weight:700;color:#0F172A;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bt-tile .l2{font-size:12px;color:#334155;margin-top:3px}.bt-tile .mt{display:flex;gap:8px;font-size:11.5px;color:#64748B;margin-top:4px}.bt-tile .mt span:first-child{flex:1}'+
+ '.bt-tile.om{border-radius:14px;padding:12px 14px}.bt-tile.om.on{background:#EFF5FF;border:2px solid #2563EB;padding:11px 13px}.bt-tile .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}'+
+ '.bt-af{display:flex;gap:6px;align-items:center;font-size:11.5px;color:#475569;margin-bottom:8px}.bt-af span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.bt-af button{all:unset;cursor:pointer;color:#2563EB;font-weight:600}'+
+ '.bt-emp{text-align:center;color:#64748B;font-size:12.5px;padding:28px 8px;white-space:pre-line}.bt-pg{display:flex;gap:6px;align-items:center;justify-content:space-between;margin-top:8px;font-size:12px;color:#64748B}'+
+ '.bt-none{background:#fff;border:1px solid #E2E8F0;border-radius:16px;min-height:360px;display:grid;place-items:center;color:#64748B;text-align:center;font-size:13px}.bt-none svg{display:block;margin:0 auto 8px;color:#94A3B8}'+
+ '.bt-dock{position:fixed;inset:0;z-index:60}.bt-dock .bg{position:absolute;inset:0;background:rgba(0,0,0,.04)}.bt-dock .pn{position:absolute;left:0;top:0;bottom:0;width:300px;background:#fff;border-right:1px solid #E2E8F0;box-shadow:8px 0 24px rgba(15,23,42,.08);display:flex;flex-direction:column;animation:btdk .18s ease-out}'+
+ '@keyframes btdk{from{transform:translateX(-100%)}to{transform:none}}.bt-dock .dh{display:flex;align-items:center;padding:16px;border-bottom:1px solid #E2E8F0;font-weight:700}.bt-dock .db{flex:1;overflow:auto;padding:8px 16px}.bt-dock .df{border-top:1px solid #E2E8F0;padding:10px 16px;text-align:right}'+
+ '.bt-dock h4{font-size:12px;font-weight:600;color:#475569;margin:14px 0 6px}.bt-dock label{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:5px 0;cursor:pointer}.bt-dock label.on{font-weight:600;color:#2563EB}'+
+ '.bt-seg{display:inline-flex;gap:4px;background:#fff;border:1px solid #E2E8F0;border-radius:16px;padding:4px}.bt-seg button{all:unset;cursor:pointer;padding:8px 16px;border-radius:12px;font-size:12.5px;font-weight:600;color:#475569;display:inline-flex;gap:6px;align-items:center}'+
+ '.bt-seg button.on{background:#0F172A;color:#fff}.bt-seg.lt button.on{background:#EFF5FF;color:#1D4ED8}.bt-seg button:focus-visible{outline:2px solid #2563EB}.bt-seg .bd{background:#D97706;color:#fff;border-radius:999px;font-size:10.5px;padding:0 6px;min-width:10px;text-align:center}'+
+ '.bt-qc{display:flex;gap:12px;overflow-x:auto;padding-bottom:4px;margin-bottom:12px}.bt-q{all:unset;box-sizing:border-box;cursor:pointer;flex:1 0 190px;display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:12px;position:relative}'+
+ '.bt-q .i{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none}.bt-q .n{font-size:24px;font-weight:700;line-height:1}.bt-q .l{font-size:12.5px;font-weight:600;margin-top:4px}.bt-q .h{font-size:11px;color:#64748B}.bt-q:focus-visible{outline:2px solid #2563EB}.bt-q .ck{position:absolute;top:8px;right:8px}'+
+ '.bt-rs{background:#F8FAFC;border-radius:12px;padding:12px;margin-bottom:10px;display:flex;gap:12px;align-items:flex-start}.bt-rs>div:first-child{flex:1;min-width:0;font-size:12.5px;color:#334155;line-height:1.55}.bt-rs b{color:#0F172A}'+
+ '.bt-real .tw td,.bt-real .tw th{white-space:nowrap}.bt-bulk{display:flex;gap:10px;align-items:center;background:#EFF5FF;border:1px solid #BFD3FE;border-radius:12px;padding:8px 12px;margin-bottom:10px;font-size:13px;font-weight:600;color:#1D4ED8}'+
+ '.bt-sum{background:#F1F4F8;border-radius:12px;padding:12px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-bottom:14px}.bt-sum span{display:block;font-size:11.5px;color:#64748B}.bt-sum b{font-size:13px;color:#0F172A}'+
+ '.bt-menu{position:relative;display:inline-block}.bt-menu>div{position:absolute;right:0;top:100%;z-index:20;background:#fff;border:1px solid #E2E8F0;border-radius:10px;box-shadow:0 10px 24px rgba(15,23,42,.12);min-width:190px;padding:4px}'+
+ '.bt-menu>div button{all:unset;box-sizing:border-box;display:block;width:100%;cursor:pointer;padding:8px 12px;border-radius:8px;font-size:12.5px;color:#0F172A}.bt-menu>div button:hover,.bt-menu>div button:focus-visible{background:#F1F5F9}.bt-menu>div button.d{color:#B91C1C}.bt-menu>div button[disabled]{color:#94A3B8;cursor:not-allowed}';
+ document.head.appendChild(s)}
+
+{const enc=encodeURIComponent;
+ LIVE.add(BTREQ);LIVE.add(BTOM);
+ L(BTREQ,{ti:'Business Trip Request',c:'',f:''});L(BTOM,{ti:'Accommodation & Transport',c:'',f:''});
+ const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+ /* ---------- the list (DinasTripListPanel) ---------- */
+ const st=r=>{const P=xp(r);if(P.page==null)Object.assign(P,{page:1,limit:10,text:'',status:r===BTOM?'Approved':null,queue:null,from:null,to:null,rng:null,tab:'todo',sel:null,dock:0});return P};
+ const params=(r,P)=>{const a=['page='+P.page,'limit='+P.limit];if(P.text)a.push('text='+enc(P.text));
+  if(!P.queue&&P.status)a.push('status='+enc(P.status));if(P.queue)a.push('queue='+enc(P.queue));if(P.from)a.push('from='+P.from+'&to='+P.to);return a.join('&')};
+ /* the trips waiting in the subtitle: two calls of one row, as the old app (Pending Superior + Pending OM) */
+ const waiting=r=>Promise.all(['Pending Superior','Pending OM'].map(s=>btApi('GET','trn_dinas?page=1&limit=1&status='+enc(s)).then(j=>(j.data||[]).length?+j.total_page||0:0,()=>0)))
+  .then(a=>{xp(r).waiting=a[0]+a[1];if(S.v===r)render()});
+ const load=(r,silent)=>{const P=st(r),me=P.rq=(P.rq||0)+1;if(!silent)P.busy=1;
+  if(r===BTREQ)waiting(r);
+  return btApi('GET','trn_dinas?'+params(r,P)).then(j=>{if(me!==P.rq)return;P.res=j;P.err='';
+    if(P.sel&&P.chk&&!(j.data||[]).some(x=>String(x.id)===String(P.sel)))P.sel=null;P.chk=0},
+   e=>{if(me!==P.rq)return;P.err=e.message;btOops(e)}).finally(()=>{if(me===P.rq){P.busy=0;if(S.v===r)render()}})};
+ window.btReload=(r,silent)=>load(r||S.v,silent);
+ const refetch=(r,chk)=>{const P=st(r);P.page=1;P.chk=chk?1:0;load(r)};
+ const dateLabel=P=>{if(!P.from)return '';if(P.rng==='week')return 'Next 7 days';if(P.rng==='month')return 'This month';const y=new Date().getFullYear();
+  const same=String(P.from).slice(0,4)==y&&String(P.to).slice(0,4)==y;return btD(P.from,same?0:1)+' - '+btD(P.to,same?0:1)};
+ const QUEUES=[['needs_booking','Needs booking'],['needs_new_offer','Needs new offer'],['ready_to_issue','Ready to issue'],['waiting_acceptance','Waiting acceptance'],['supplier_follow_up','Supplier follow-up'],['reschedule_to_process','Reschedule to process']];
+ const hist=r=>r===BTOM&&st(r).tab==='hist';
+ const statusOpts=r=>r===BTREQ?[[null,'All trip statuses']].concat(BTSTATUS):hist(r)?[['Finished','Finished'],['Canceled','Canceled'],['Rejected','Rejected']]:[];
+ const active=r=>{const P=st(r),o=statusOpts(r),a=[];if(P.queue)a.push((QUEUES.find(q=>q[0]===P.queue)||[,P.queue])[1]);
+  if(o.length&&P.status!==o[0][0]){const x=o.find(z=>z[0]===P.status);if(x)a.push(x[1])}if(P.from)a.push(dateLabel(P));return a};
+ const resetF=r=>{const P=st(r),o=statusOpts(r);P.queue=null;P.from=P.to=P.rng=null;P.status=o.length?o[0][0]:(r===BTOM?'Approved':null)};
+ const tile=(r,t,sel)=>{const om=r===BTOM,stx=btStatusText(t),re=btReapproval(t),dates=btD(t.start_date)+(om?' – ':' - ')+btD(t.end_date)+(btYes(t.end_date_estimated)?' (est.)':''),
+   g=+t.guest_count||0,gs=g?' · '+g+' guest'+(g>1?'s':''):'';
+  if(om){let right='';if(t.status!=='Approved')right=btStatusChip(stx);else if(!btClosed(t))right=depart(t.start_date);
+   const chips=[btYes(t.cancellation_pending)?btPill('Trip cancellation pending','red'):'',re?btPill('Waiting re-approval','amber'):'',sumChip('transport',t.transport_summary),sumChip('hotel',t.hotel_summary)].join('');
+   return '<button type="button" class="bt-tile om'+(sel?' on':'')+'" data-act="btsel" data-id="'+esc(t.id)+'" aria-pressed="'+(sel?'true':'false')+'"><div class="t1"><span class="tt" style="font-size:13px">'+esc(btTraveller(t))+'</span>'+right+'</div>'+
+    '<div class="l2">'+esc(t.route||'-')+'</div><div class="mt"><span>'+esc(dates+gs+' · '+t.id)+'</span></div>'+(chips?'<div class="chips">'+chips+'</div>':'')+'</button>'}
+  const title=!btEmpty(t.purpose)?t.purpose:btTraveller(t);
+  return '<button type="button" class="bt-tile'+(sel?' on':'')+'" data-act="btsel" data-id="'+esc(t.id)+'" aria-pressed="'+(sel?'true':'false')+'"><div class="t1"><span class="tt">'+esc(title)+'</span>'+btStatusChip(stx,btNext(t.status))+
+   (re?'<span title="Waiting for re-approval after the requester changed it" style="color:#D97706;display:inline-flex">'+ic('replay',16)+'</span>':'')+'</div>'+
+   (!btEmpty(t.purpose)?'<div class="l2">'+esc(btTravellerLabel(t))+'</div>':'')+'<div class="l2">'+esc(t.route||'-')+'</div>'+
+   '<div class="mt"><span>'+esc(dates+gs)+'</span><span>'+esc(t.id)+'</span></div>'+(btYes(t.cancellation_pending)?'<div style="font-size:11.5px;font-weight:600;color:#DC2626;margin-top:4px">Trip cancellation pending</div>':'')+'</button>'};
+ const depart=v=>{const d=btDate(v);if(!d)return '';const n=Math.round((d-today())/864e5);
+  const [t,k]=n<0?['Departed '+(-n)+' day'+(n===-1?'':'s')+' ago','red']:n===0?['Departs today','red']:n===1?['Departs tomorrow','red']:n<=3?['in '+n+' days','amber']:['in '+n+' days','grey'];
+  const c=BTTONE[k];return '<span style="font-size:11.5px;white-space:nowrap;font-weight:'+(k==='grey'?500:600)+';color:'+(k==='grey'?'#64748B':c[0])+'">'+esc(t)+'</span>'};
+ const sumChip=(side,s)=>{if(!s||!s.state||s.state==='not_requested')return '';const S_=side==='transport'?'Transport':'Hotel',open=(+s.active||0)-(+((s.counts||{}).issued)||0),n=open>1?' ('+open+')':'';
+  if(btYes(s.supplier_follow_up)&&['accepted_awaiting_issue','waiting_acceptance'].includes(s.state))return btPill('Cancel '+side+' with supplier','red');
+  return ({not_booked:btPill('Book '+side+n,'blue'),needs_new_offer:btPill('Book '+side+' again','red'),waiting_acceptance:btPill(S_+' waiting'+n,'amber'),
+   accepted_awaiting_issue:btPill('Issue '+side+n,'green'),issued:btPill(S_+' issued','grey')})[s.state]||btPill(S_+': '+s.state,'grey')};
+ const listPanel=r=>{const P=st(r),j=P.res,rows=(j&&j.data)||[],af=active(r),om=r===BTOM;
+  let body;
+  if(!j&&P.busy)body='<div class="bt-emp" role="status">Loading…</div>';
+  else if(!rows.length)body='<div class="bt-emp">'+esc(om&&!hist(r)?'No trips to process.\nTry another travel date or search.':'No trips match these filters.\nTry another status or travel date.')+'</div>';
+  else if(om)body=rows.map(t=>tile(r,t,String(t.id)===String(P.sel))).join('');
+  else{let cur=null;body='';rows.forEach(t=>{const d=btDate(t.start_date),g=d?BTMONL[d.getMonth()]+' '+d.getFullYear():'Other';if(g!==cur){cur=g;body+='<div class="bt-mg">'+esc(g)+'</div>'}body+=tile(r,t,String(t.id)===String(P.sel))})}
+  const pages=Math.max(1,+(j&&j.total_page)||1),pg=+(j&&j.current_page)||P.page;
+  const pager=pages<=1&&P.limit<=10?'':'<div class="bt-pg"><label>Rows <select data-chg="btlim" aria-label="Rows per page">'+[5,10,20,50].map(n=>'<option'+(n===P.limit?' selected':'')+'>'+n+'</option>').join('')+'</select></label>'+
+   '<span>'+(pg>1?B('‹','btpg',{sm:1,id:pg-1}):'')+' '+pg+' / '+pages+' '+(pg<pages?B('›','btpg',{sm:1,id:pg+1}):'')+'</span></div>';
+  return '<div class="bt-lp"'+(P.busy&&j?' style="opacity:.6"':'')+' aria-busy="'+(P.busy?'true':'false')+'"><div class="bt-tb"><input type="search" placeholder="Search id, NIK or name..." value="'+esc(P.text)+'" data-recinp="btq" aria-label="Search trips">'+
+   '<button type="button" class="bt-ib'+(af.length?' on':'')+'" data-act="btdock" title="Filters" aria-label="Filters">'+ic('tune',16)+(af.length?'<b>'+af.length+'</b>':'')+'</button>'+
+   '<button type="button" class="bt-ib" data-act="btref" title="Refresh" aria-label="Refresh">'+ic('refresh',16)+'</button></div>'+
+   (af.length?'<div class="bt-af"><span>'+esc(af.join(', '))+'</span><button type="button" data-act="btclr">Clear</button></div>':'')+body+pager+'</div>'};
+ /* ---------- the filter dock (DinasTripFilterDock): a choice applies at once ---------- */
+ const dock=r=>{const P=st(r);if(!P.dock)return '';const o=statusOpts(r),Q=((P.res||{}).summary||{}).queues||{};
+  const rad=(name,on,act,id,l)=>'<label class="'+(on?'on':'')+'"><input type="radio" name="'+name+'"'+(on?' checked':'')+' data-act="'+act+'" data-id="'+esc(id)+'"> '+esc(l)+'</label>';
+  let b='';
+  if(!o.length)b+='<h4>Work queue</h4>'+rad('btq',!P.queue,'btfq','','All trips')+QUEUES.filter(q=>q[0]!=='reschedule_to_process'||q[0] in Q).map(q=>rad('btq',P.queue===q[0],'btfq',q[0],q[1]+' ('+(+Q[q[0]]||0)+')')).join('');
+  else b+='<h4>Status</h4>'+o.map(x=>rad('bts',P.status===x[0],'btfs',x[0]==null?'':x[0],x[1])).join('');
+  const custom=P.from&&!['week','month'].includes(P.rng);
+  b+='<h4>Travel dates</h4>'+rad('btd',!P.from,'btfd','','All travel dates')+rad('btd',P.rng==='week','btfd','week','Next 7 days')+rad('btd',P.rng==='month','btfd','month','This month')+
+   rad('btd',custom,'btfd','pick',custom?dateLabel(P):'Choose date range...')+
+   (P.pick?'<div style="display:flex;gap:6px;align-items:center;margin:6px 0 0 24px;flex-wrap:wrap"><input type="date" aria-label="Travel date from" value="'+esc(P.pf||'')+'" data-chg="btpf" data-k="pf"><span class="mut">–</span><input type="date" aria-label="Travel date to" value="'+esc(P.pt||'')+'" data-chg="btpf" data-k="pt">'+B('Apply','btfdok',{sm:1,p:1})+'</div>':'');
+  return '<div class="bt-dock"><div class="bg" data-act="btdock" aria-hidden="true"></div><div class="pn" role="dialog" aria-label="Filters"><div class="dh"><span style="flex:1">Filters</span><button type="button" class="bt-ib" data-act="btdock" title="Close" aria-label="Close">'+ic('xx',16)+'</button></div>'+
+   '<div class="db">'+b+'</div><div class="df">'+B('Reset filters','btclr',{sm:1})+'</div></div></div>'};
+ /* ---------- Accommodation & Transport: the queue cards (DinasQueueCards) ---------- */
+ const QC=[['needs_booking','To book','Not booked yet','blue','ticket'],['needs_new_offer','Book again','Rejected or city changed','red','replay'],['waiting_acceptance','Waiting for requester','Offer sent, not answered yet','amber','hour'],
+  ['ready_to_issue','To issue','Accepted, enter ticket and price','green','plane'],['supplier_follow_up','Cancellation','Cancel with the supplier','red','money'],['reschedule_to_process','Reschedule','Approved, book the new schedule','amber','eventr']];
+ const queueCards=r=>{const P=st(r),Q=((P.res||{}).summary||{}).queues;if(!Q)return '';const cs=QC.filter(q=>q[0] in Q);if(!cs.length)return '';
+  return '<div class="bt-qc">'+cs.map(q=>{const n=+Q[q[0]]||0,on=P.queue===q[0],c=BTTONE[q[3]];
+   return '<button type="button" class="bt-q" data-act="btqc" data-id="'+q[0]+'" aria-pressed="'+on+'" title="'+esc(on?'Show all trips':'Show only: '+q[2])+'" style="'+(on?'background:'+c[1]+';border:1.6px solid '+c[3]:'')+'">'+
+    '<span class="i" style="background:'+(n?c[1]:'#F1F5F9')+';color:'+(n?c[3]:'#94A3B8')+'">'+ic(q[4],20)+'</span><span><span class="n" style="display:block;color:'+(n?'#0F172A':'#94A3B8')+'">'+n+'</span>'+
+    '<span class="l" style="display:block;color:'+c[0]+'">'+esc(q[1])+'</span><span class="h" style="display:block">'+esc(q[2])+'</span></span>'+(on?'<span class="ck" style="color:'+c[3]+'">'+ic('taskok',16)+'</span>':'')+'</button>'}).join('')+'</div>'};
+ /* ---------- the pages ---------- */
+ const right=r=>{const P=st(r);if(!P.sel)return '<div class="bt-none"><div>'+ic('luggage',32)+'Select a business trip to see its details</div></div>';
+  return window.btDetail?window.btDetail(r,P.sel):'<div class="bt-none">Trip '+esc(P.sel)+'</div>'};
+ const reqView=()=>{const r=BTREQ,P=st(r);if(!P.res&&!P.busy&&!P.err)load(r);const w=+P.waiting||0;
+  const create=(btCan('ess.create')||btCan('ess.create_for_all')||btCan('ess.create_guest')||btCan('om.create'));
+  const acts=(btCan('ess.reschedule')?B('Reschedule Approvals','btrsa',{i:'eventr'}):'')+(create&&window.btCreate?B('Create','btnew',{p:1,i:'plus'}):'');
+  return ph('Business Trip Request',w?w+' trip'+(w===1?'':'s')+' waiting':'Trips for work, with transport and hotel',acts)+
+   '<div class="bt-split'+(P.sel?' sel':'')+'"><div class="bt-left">'+listPanel(r)+'</div><div class="bt-right">'+right(r)+'</div></div>'+dock(r)};
+ const omView=()=>{const r=BTOM,P=st(r);if(P.tab!=='real'&&!P.res&&!P.busy&&!P.err)load(r);
+  const R=window.btRealCount?window.btRealCount():0;
+  const tabs='<div class="bt-seg" role="tablist">'+[['todo','To Process','hour'],['real','Realization','receipt'],['hist','History','hist']].map(t=>'<button type="button" role="tab" aria-selected="'+(P.tab===t[0])+'" class="'+(P.tab===t[0]?'on':'')+'" data-act="bttab" data-id="'+t[0]+'">'+ic(t[2],15)+esc(t[1])+
+   (t[0]==='real'&&R>0?'<span class="bd">'+R+'</span>':'')+'</button>').join('')+'</div>';
+  const head=ph('Accommodation & Transport','Book and issue flights, transport and hotels of approved trips',tabs);
+  if(P.tab==='real')return head+realView();
+  return head+(P.tab==='todo'?queueCards(r):'')+'<div class="bt-split'+(P.sel?' sel':'')+'"><div class="bt-left">'+listPanel(r)+'</div><div class="bt-right">'+right(r)+'</div></div>'+dock(r)};
+ /* ---------- events ---------- */
+ ACT.btsel=id=>{const P=st(S.v);P.sel=String(P.sel)===String(id)?P.sel:id;render()};
+ window.btSelect=(r,id)=>{st(r).sel=id;render()};
+ ACT.btref=()=>{load(S.v);if(window.btDetailReload)window.btDetailReload()};
+ ACT.btpg=p=>{st(S.v).page=+p;load(S.v)};
+ CHG.btlim=el=>{const P=st(S.v);P.limit=+el.value;P.page=1;load(S.v)};
+ RECINP.btq=el=>{const r=S.v,P=st(r);clearTimeout(P.tq);P.tq=setTimeout(()=>{const v=el.value.trim();if(v===P.text)return;P.text=v;refetch(r,!!v)},400)};
+ ACT.btdock=()=>{const P=st(S.v);P.dock=!P.dock;P.pick=0;render()};
+ ACT.btclr=()=>{resetF(S.v);st(S.v).pick=0;refetch(S.v,1)};
+ ACT.btfq=id=>{st(S.v).queue=id||null;refetch(S.v,1)};
+ ACT.btfs=id=>{st(S.v).status=id||null;refetch(S.v,1)};
+ ACT.btfd=id=>{const P=st(S.v),t=today();
+  if(id==='pick'){P.pick=1;P.pf=P.from||'';P.pt=P.to||'';render();return}P.pick=0;
+  if(!id){P.from=P.to=P.rng=null}else if(id==='week'){const e=new Date(t);e.setDate(e.getDate()+6);P.from=btYmd(t);P.to=btYmd(e);P.rng='week'}
+  else{P.from=btYmd(new Date(t.getFullYear(),t.getMonth(),1));P.to=btYmd(new Date(t.getFullYear(),t.getMonth()+1,0));P.rng='month'}refetch(S.v,1)};
+ CHG.btpf=el=>{st(S.v)[el.dataset.k]=el.value};
+ ACT.btfdok=()=>{const P=st(S.v);if(!P.pf||!P.pt){toast('Choose both dates of the range.','warn');return}if(P.pt<P.pf){toast('The end date cannot be before the start date.','warn');return}
+  P.from=P.pf;P.to=P.pt;P.rng='custom';P.pick=0;refetch(S.v,1)};
+ ACT.btqc=k=>{const P=st(S.v);P.queue=P.queue===k?null:k;refetch(S.v,1)};
+ ACT.bttab=t=>{const P=st(BTOM);if(P.tab===t)return;const was=P.tab;P.tab=t;
+  if(t==='real'){P.from_tab=was;if(window.btRealOpen)window.btRealOpen();render();return}
+  if(was==='real'&&P.from_tab===t){render();return}
+  P.queue=null;P.sel=null;P.status=t==='hist'?'Finished':'Approved';P.from=P.to=P.rng=null;P.res=null;refetch(BTOM)};
+ ACT.btnew=()=>{if(window.btCreate)window.btCreate()};
+
+ /* ---------- Reschedule Approvals (dialog_dinas_reschedule_approvals) ---------- */
+ let RSA=null;
+ const RSL={departure_at:'Departure',return_at:'Return',check_in:'Check-in',check_out:'Check-out'};
+ const rsaLoad=()=>{const me=RSA;me.busy=1;btApi('GET','dinas_request/reschedule/approvals').then(j=>{if(RSA!==me)return;me.rows=j.data||[];me.err=''},e=>{if(RSA===me){me.rows=[];btOops(e)}}).finally(()=>{if(RSA===me){me.busy=0;render()}})};
+ ACT.btrsa=()=>{RSA={rows:[],busy:1,doing:null};openModal({k:'btrsa'});rsaLoad()};
+ {const _m100=modalHtml;modalHtml=function(){const M=S.modal;if(!M||M.k!=='btrsa'||!RSA)return _m100();
+   const val=(k,v)=>btEmpty(v)?'-':/_at$/.test(k)?btDTm(v):btD(v);
+   const body=RSA.busy&&!RSA.rows.length?'<div class="card empty" role="status">Loading…</div>':!RSA.rows.length?'<div class="bt-emp">No reschedule is waiting for you</div>':
+    RSA.rows.map(x=>{const rq=x.requested_values||{},og=x.original_values||{},dis=RSA.doing===x.id;
+     return '<div class="bt-rs"><div><b>Trip '+esc(x.id_dinas||'-')+' · '+(x.item_type==='hotel'?'Hotel':'Transport')+' · requested by '+esc(x.created_by||'-')+'</b><br>'+
+      Object.keys(rq).map(k=>esc((RSL[k]||k)+': '+val(k,og[k])+' → '+val(k,rq[k]))).join('<br>')+(btEmpty(x.reason)?'':'<br>Reason: '+esc(x.reason))+'</div>'+
+      '<div class="row" style="gap:6px;flex:none">'+B('Reject','btrsno',{sm:1,i:'xx',id:x.id,dis})+B('Approve','btrsok',{sm:1,ok:1,i:'check',id:x.id,dis})+'</div></div>'}).join('');
+   return '<div class="ov c"><div class="md" role="dialog" aria-modal="true" aria-labelledby="mdt" style="width:min(640px,100%);max-height:90vh;display:flex;flex-direction:column"><div class="mh" style="overflow:auto">'+
+    '<h2 id="mdt" style="font-size:18px;font-weight:700;margin:0">Reschedule Approvals</h2><p class="mut small" style="margin:2px 0 14px">Reschedules from your team waiting for your decision</p>'+body+'</div>'+
+    '<div class="mf">'+B('Close','btrsx')+'</div></div></div>'}}
+ const rsaDecide=(id,approve,reason)=>{const me=RSA,x=me&&me.rows.find(z=>String(z.id)===String(id));if(!x)return;me.doing=x.id;render();
+  btApi('PATCH','dinas_request/reschedule/decision',{id:x.id,id_round:x.id_round,approve:approve?1:0,reason:reason||''}).then(j=>toast(esc(j.message||'Reschedule decided')),btOops)
+   .finally(()=>{if(RSA===me){me.doing=null;rsaLoad()}})};
+ ACT.btrsok=id=>rsaDecide(id,1,'');
+ ACT.btrsno=id=>btReason({t:'Reject Reschedule',sub:'The requester sees this reason',ok:'Reject',back:{k:'btrsa'},go:async reason=>{rsaDecide(id,0,reason)}});
+ ACT.btrsx=()=>{RSA=null;S.modal=null;render()};
+
+ /* ---------- Realisation (tab Realization; ControllerDinasRealization) ---------- */
+ const RS=()=>{const P=xp('/bt-real');if(!P.type)Object.assign(P,{type:'transport',st:'pending',page:1,limit:10,text:'',from:'',to:'',chk:new Set(),cnt:{transport:0,hotel:0}});return P};
+ const counts=()=>{const P=RS();Promise.all(['transport','hotel'].map(t=>btApi('GET','dinas_realization?type='+t+'&status=pending&page=1&limit=1').then(j=>+j.total||0,()=>0)))
+  .then(([a,b])=>{P.cnt={transport:a,hotel:b};if(S.v===BTOM)render()})};
+ const rload=()=>{const P=RS(),me=P.rq=(P.rq||0)+1;P.busy=1;P.chk=new Set();
+  const q='type='+P.type+'&status='+P.st+'&page='+P.page+'&limit='+P.limit+(P.text?'&text='+enc(P.text):'')+(P.from&&P.to?'&from='+P.from+'&to='+P.to:'');
+  btApi('GET','dinas_realization?'+q).then(j=>{if(me===P.rq){P.res=j;P.err=''}},e=>{if(me===P.rq){P.err=e.message;btOops(e)}}).finally(()=>{if(me===P.rq){P.busy=0;if(S.v===BTOM)render()}})};
+ window.btRealOpen=()=>{rload();counts()};
+ window.btRealCount=()=>{const c=RS().cnt;return (+c.transport||0)+(+c.hotel||0)};
+ /* the badge of the tab is filled when the screen opens (the old controller is made with the screen) */
+ const _sx100=SRVX[BTOM];
+ const pax=x=>(x.nama_passenger||'-')+(x.nik_passenger?' ('+x.nik_passenger+')':' (guest)');
+ const nights=x=>{const n=+x.nights||0;return n+' night'+(n===1?'':'s')};
+ const realPill=x=>btEmpty(x.tanggal_realisasi)?btPill('Not yet','amber'):btPill(btD(x.tanggal_realisasi),'green');
+ const TC=[['Trip',x=>x.id_dinas],['Passenger',pax],['Company',x=>x.nama_perusahaan],['Route',x=>(x.origin||'-')+' → '+(x.destination||'-')],['Departure',x=>btDTm(x.departure_at)],
+  ['Airline / Flight',x=>[x.nama_operator,x.flight_number].filter(v=>!btEmpty(v)).join(' ')||'-'],['Class',x=>x.nama_dinas_kelas_maskapai],['Ticket No.',x=>x.nomor_tiket],['Price',x=>btRp(x.harga),1],
+  ['Refund',x=>btEmpty(x.biaya_refund)?'-':btRp(x.biaya_refund),1],['COA',x=>x.coa],['Payment',x=>x.nama_dinas_metode_pembayaran],['Media',x=>x.nama_dinas_media],['Issued',x=>btD(x.issued_at)]];
+ const HC=[['Trip',x=>x.id_dinas],['Guest',pax],['Company',x=>x.nama_perusahaan],['Hotel',x=>x.nama_hotel],['Stay',x=>btD(x.check_in)+' – '+btD(x.check_out)+' · '+nights(x)],['Booking No.',x=>x.nomor_booking],
+  ['Room Price',x=>btRp(x.harga),1],['Laundry',x=>btEmpty(x.biaya_laundry)?'-':btRp(x.biaya_laundry),1],['Total',x=>btRp((+x.harga||0)+(+x.biaya_laundry||0)),1],
+  ['Laundry Charge',x=>(+x.nights||0)>=3?btPill('Company Charge','blue'):btPill('Personal Charge','grey'),0,1],['Payment',x=>x.nama_dinas_metode_pembayaran],['Media',x=>x.nama_dinas_media],['Issued',x=>btD(x.issued_at)]];
+ const realView=()=>{const P=RS();if(!P.res&&!P.busy&&!P.err)rload();const iss=btCan('om.issue'),rows=(P.res&&P.res.data)||[],C=P.type==='hotel'?HC:TC;
+  const seg=(k,a,lab,i,badge)=>'<button type="button" class="'+(P[k]===a?'on':'')+'" aria-pressed="'+(P[k]===a)+'" data-act="btrseg" data-id="'+k+'|'+a+'">'+ic(i,15)+esc(lab)+(badge>0?'<span class="bd">'+badge+'</span>':'')+'</button>';
+  const top='<div class="row" style="gap:12px;flex-wrap:wrap;margin-bottom:12px"><div class="bt-seg lt" role="group" aria-label="Type">'+seg('type','transport','Ticket','plane',P.cnt.transport)+seg('type','hotel','Hotel','bed',P.cnt.hotel)+'</div>'+
+   '<div class="bt-seg lt" role="group" aria-label="Status">'+seg('st','pending','To realise','hour')+seg('st','realized','Realised','taskok')+'</div></div>';
+  const dl=P.st==='pending'?'Issue date':'Realisation date';
+  const bar='<div class="rd-c rd-fb" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#fff;border:1px solid #E2E8F0;border-radius:14px;padding:10px 12px;margin-bottom:12px">'+
+   '<input type="search" placeholder="Search trip, NIK, name or ticket / booking no..." value="'+esc(P.text)+'" data-recinp="btrq" aria-label="Search" style="min-width:320px;flex:1">'+
+   '<label class="small mut">'+esc(dl)+' <input type="date" value="'+esc(P.from)+'" data-chg="btrdt" data-k="from" aria-label="'+esc(dl)+' from"></label><label class="small mut">to <input type="date" value="'+esc(P.to)+'" data-chg="btrdt" data-k="to" aria-label="'+esc(dl)+' to"></label>'+
+   (P.from||P.to?'<button type="button" class="bt-ib" data-act="btrdx" title="Clear dates" aria-label="Clear dates">'+ic('xx',14)+'</button>':'')+
+   '<button type="button" class="bt-ib" data-act="btrref" title="Refresh" aria-label="Refresh">'+ic('refresh',16)+'</button></div>';
+  const n=P.chk.size,bulk=iss&&n?'<div class="bt-bulk"><span style="flex:1">'+n+' selected</span>'+(P.st==='pending'?B('Realise selected','btrgo',{sm:1,ok:1,i:'taskok'}):B('Cancel realisation','btrcx',{sm:1,i:'undo'}))+'</div>':'';
+  const all=rows.length&&rows.every(x=>P.chk.has(String(x.id)));
+  const H=(iss?[['<input type="checkbox" aria-label="Select all" data-act="btrall"'+(all?' checked':'')+'>']]:[]).concat(C.map(c=>[esc(c[0]),c[2]])).concat([['Realised']]).concat(iss?[['<span class="sr">Actions</span>']]:[]);
+  const R_=rows.map(x=>{const id=String(x.id);return '<tr>'+(iss?'<td><input type="checkbox" aria-label="Select '+esc(pax(x))+'" data-act="btrck" data-id="'+esc(id)+'"'+(P.chk.has(id)?' checked':'')+'></td>':'')+
+   C.map(c=>'<td'+(c[2]?' class="r"':'')+'>'+(c[3]?c[1](x):esc(btEmpty(c[1](x))?'-':c[1](x)))+'</td>').join('')+'<td>'+realPill(x)+'</td>'+
+   (iss?'<td>'+(P.st==='pending'?B('Realise','btrone',{sm:1,id}):'<span class="row" style="gap:4px;flex-wrap:nowrap">'+B('Edit realisation','btrone',{sm:1,id})+B('Cancel realisation','btrcx1',{sm:1,d:1,id})+'</span>')+'</td>':'')+'</tr>'});
+  const emp=P.st==='realized'?'Nothing realised in this period yet':P.type==='hotel'?'Every issued hotel booking is realised':'Every issued ticket is realised';
+  const pages=Math.max(1,+(P.res&&P.res.total_page)||1),pg=+(P.res&&P.res.current_page)||P.page;
+  const pager='<div class="bt-pg"><label>Rows per page <select data-chg="btrlim">'+[5,10,20,50].map(k=>'<option'+(k===P.limit?' selected':'')+'>'+k+'</option>').join('')+'</select></label><span>'+
+   (pg>1?B('Previous','btrpg',{sm:1,id:pg-1}):'')+' Page '+pg+' of '+pages+' '+(pg<pages?B('Next','btrpg',{sm:1,id:pg+1}):'')+'</span></div>';
+  return '<div class="bt-real">'+top+bar+bulk+'<section class="card" style="overflow:auto'+(P.busy?';opacity:.55':'')+'" aria-busy="'+(P.busy?'true':'false')+'">'+
+   (P.busy&&!P.res?'<div class="card empty" role="status">Loading…</div>':xTable(H,R_,emp))+'</section>'+pager+'</div>'};
+ ACT.btrseg=id=>{const [k,v]=id.split('|'),P=RS();if(P[k]===v)return;P[k]=v;P.page=1;P.res=null;rload()};
+ RECINP.btrq=el=>{const P=RS();clearTimeout(P.tq);P.tq=setTimeout(()=>{const v=el.value.trim();if(v===P.text)return;P.text=v;P.page=1;rload()},400)};
+ CHG.btrdt=el=>{const P=RS();P[el.dataset.k]=el.value;if(P.from&&P.to){if(P.to<P.from){toast('The end date cannot be before the start date.','warn');return}P.page=1;rload()}};
+ ACT.btrdx=()=>{const P=RS();P.from=P.to='';P.page=1;rload()};
+ ACT.btrref=()=>{rload();counts()};
+ ACT.btrpg=p=>{RS().page=+p;rload()};
+ CHG.btrlim=el=>{const P=RS();P.limit=+el.value;P.page=1;rload()};
+ ACT.btrck=id=>{const P=RS();P.chk.has(id)?P.chk.delete(id):P.chk.add(id);render()};
+ ACT.btrall=()=>{const P=RS(),rows=(P.res&&P.res.data)||[],all=rows.every(x=>P.chk.has(String(x.id)));rows.forEach(x=>all?P.chk.delete(String(x.id)):P.chk.add(String(x.id)));render()};
+ const picked=ids=>{const rows=(RS().res||{}).data||[];return ids.map(i=>rows.find(x=>String(x.id)===String(i))).filter(Boolean)};
+ /* the payment methods of dinas_types (cached for the screen) */
+ let PM=null;const payMethods=()=>PM?Promise.resolve(PM):btApi('GET','dinas_types').then(j=>(PM=((j.data||j).payment_methods||[]).map(x=>[String(x.kode),x.nama])),()=>[]);
+ window.btPayMethods=payMethods;
+ const realise=async rows=>{const P=RS(),hotel=P.type==='hotel',one=rows.length===1,x=rows[0],editing=one&&!btEmpty(x.tanggal_realisasi);
+  const pm=one?await payMethods():[];
+  const total=rows.reduce((a,z)=>a+(+z.harga||0)+(hotel?+z.biaya_laundry||0:0),0);
+  const sum=one?'<div class="bt-sum">'+(hotel?[['Stay',btD(x.check_in)+' – '+btD(x.check_out)+' · '+nights(x)],['Booking no.',x.nomor_booking],['GL',x.no_gl]]:[['Ticket no.',x.nomor_tiket],['Class',x.nama_dinas_kelas_maskapai],['Media',x.nama_dinas_media]])
+    .concat([['Price at issue',btRp(x.harga)]]).concat(btEmpty(x.biaya_refund)?[]:[['Refund',btRp(x.biaya_refund)]]).concat(btEmpty(x.biaya_reschedule)?[]:[['Reschedule',btRp(x.biaya_reschedule)]])
+    .map(([l,v])=>'<div><span>'+esc(l)+'</span><b>'+esc(btEmpty(v)?'-':v)+'</b></div>').join('')+'</div>':
+   '<div style="border:1px solid #E2E8F0;border-radius:12px;margin-bottom:14px">'+rows.map(z=>'<div style="display:flex;gap:10px;padding:8px 12px;border-bottom:1px solid #F1F5F9;font-size:12.5px"><div style="flex:1;min-width:0"><b>'+esc(pax(z))+'</b><div class="mut small">'+
+    esc(hotel?(z.nama_hotel||'-')+' · '+btD(z.check_in)+' – '+btD(z.check_out)+' · '+nights(z):(z.origin||'-')+' → '+(z.destination||'-')+' · '+(z.nomor_tiket||'-'))+'</div></div><b>'+esc(btRp((+z.harga||0)+(hotel?+z.biaya_laundry||0:0)))+'</b></div>').join('')+'</div>';
+  const F=[{k:'tanggal_realisasi',l:'Realisation date',t:'date',req:1,msg:'Realisation date is required'}];
+  if(!hotel)F.push({k:'coa',l:one?'COA':'COA (all selected tickets)',t:'text',max:30});
+  if(one){F.push({k:'harga',l:hotel?'Room price (final)':'Ticket price (final)',t:'text',req:1,msg:'Price is required',chk:v=>/^\d+$/.test(String(v.harga).trim())?'':'Use digits only'});
+   if(hotel)F.push({k:'biaya_laundry',l:'Laundry',t:'text',chk:v=>!String(v.biaya_laundry||'').trim()||/^\d+$/.test(String(v.biaya_laundry).trim())?'':'Use digits only'});
+   F.push({k:'kode_dinas_metode_pembayaran',l:'Payment method',t:'sel',opts:()=>pm},{k:'catatan_biaya',l:'Note',t:'area',max:500,w:1})}
+  const d={tanggal_realisasi:editing?String(x.tanggal_realisasi).slice(0,10):btYmd(new Date()),coa:one&&!btEmpty(x.coa)?x.coa:'750.10.10001'};
+  if(one)Object.assign(d,{harga:x.harga==null?'':String(Math.round(+x.harga)),biaya_laundry:x.biaya_laundry==null?'':String(Math.round(+x.biaya_laundry)),
+   kode_dinas_metode_pembayaran:x.kode_dinas_metode_pembayaran||'',catatan_biaya:x.catatan_biaya||''});
+  window.recForm({t:(editing?'Edit realisation':'Step 4 · Realise')+' — '+(one?(hotel?x.nama_hotel||'Hotel':(x.nama_operator||'Ticket')+' · '+(x.origin||'-')+' → '+(x.destination||'-')):'Realise '+rows.length+(hotel?' hotel bookings':' tickets')),
+   sub:one?pax(x)+' · '+(x.id_dinas||'-'):'Total '+btRp(total),w:600,F,d,ok:editing?'Save':one?'Realise':'Realise '+rows.length,top:()=>sum,
+   extra:v=>(one&&hotel?'<p class="mut small" style="margin:6px 0 0">'+esc((+x.nights||0)+' nights: laundry is '+((+x.nights||0)>=3?'Company Charge':'Personal Charge')+' (3 nights or more = company).')+'</p>':'')+
+    '<p class="mut small" style="margin:10px 0 0">Realised lines go into the purchase report.</p>',
+   body:v=>({type:P.type,items:rows.map(z=>{const it={id:String(z.id),tanggal_realisasi:v.tanggal_realisasi};if(!hotel)it.coa=String(v.coa||'').trim();
+    if(one){it.harga=String(v.harga).trim();it.catatan_biaya=String(v.catatan_biaya||'').trim();if(v.kode_dinas_metode_pembayaran)it.kode_dinas_metode_pembayaran=v.kode_dinas_metode_pembayaran;if(hotel)it.biaya_laundry=String(v.biaya_laundry||'').trim()}
+    return it})}),
+   go:b=>btApi('PATCH','dinas_realization',b),after:()=>{rload();counts()}})};
+ ACT.btrone=id=>realise(picked([id]));
+ ACT.btrgo=()=>realise(picked([...RS().chk]));
+ const uncancel=ids=>{const P=RS(),n=ids.length;recAsk({t:'Cancel Realisation',msg:esc(n===1?'Send this line back to "To realise"? It leaves the purchase report.':'Send '+n+' lines back to "To realise"? They leave the purchase report.'),ok:'Yes',
+  go:()=>srvWork('Saving…',async()=>{try{const j=await btApi('PATCH','dinas_realization_cancel',{type:P.type,ids:ids.map(String)});toast(esc(j.message||'Realisation canceled'))}catch(e){btOops(e)}rload();counts()})})};
+ ACT.btrcx=()=>uncancel([...RS().chk]);
+ ACT.btrcx1=id=>uncancel([id]);
+
+ const _page100=page;page=function(){const r=S.v;if(SRV.ready&&S.auth&&canMenu(r)){
+   if(r===BTREQ)return reqView();if(r===BTOM){if(!xp(BTOM)._c){xp(BTOM)._c=1;counts()}return omView()}}return _page100.apply(this,arguments)}}
+
+/* a reason dialog (showOmRejectReasonDialog): o={t,sub,ok,go(reason) → promise} */
+function btReason(o){window.recForm({t:o.t,sub:o.sub,w:460,ok:o.ok,F:[{k:'reason',l:o.label||'Alasan',t:'area',rows:4,req:1,msg:(o.label||'Alasan')+' is required',ph:'Contoh: Dokumen tidak lengkap',w:1}],
+ go:async b=>{const r=await o.go(String(b.reason||'').trim());if(o.back){setTimeout(()=>{S.modal=o.back;render()},0)}return Object.assign({silent:1},r||{})},after:o.after})}

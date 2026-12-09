@@ -123,7 +123,7 @@ SRVX[XCS]=xcsPage;
    return '<tr style="background:rgba(79,70,229,.06)"><td><b>'+g.no+'.</b></td><td colspan="3"><b>'+esc(g.nama)+'</b> <span class="mut small">PIC '+esc(g.pic||'—')+'</span></td><td>'+chipFor(done?'Done':'Pending')+'</td></tr>'+
     g.its.map(it=>'<tr><td class="mut small">'+esc(it.kode)+'</td><td colspan="3">'+esc(it.nama)+(it.wajib||/jika ada|if any/i.test(it.nama||'')?'':' <span class="mut small">(jika ada)</span>')+'</td><td></td></tr>').join('')+
     '<tr><td></td><td colspan="4">'+(done?'<div class="small"><b>Comment:</b> '+esc(f.note||'')+'</div><div class="mut small">Submitted '+esc(dfmt(f.tanggal||''))+' by '+esc(f.signed_name||f.done_by||'')+(f.via?' ('+esc(f.via)+')':'')+'</div>'
-     :edit?'<div class="row" style="gap:8px;align-items:flex-start"><textarea rows="2" style="flex:1" data-chg="xobcm" data-r="'+r+'" data-k="'+g.no+'" aria-label="Comment of activity '+g.no+'" placeholder="Comment or description of the PIC">'+esc(cm)+'</textarea>'+B('Submit','xobsub',{sm:1,p:1,id:x.id+':'+g.no,r})+'</div><div class="mut small">The PIC submits in ESS, or HR submits here for the PIC. The date is the day of the submit.</div>'
+     :edit?'<div class="row" style="gap:8px;align-items:flex-start"><textarea rows="2" style="flex:1" data-inp="xobcm" data-r="'+r+'" data-k="'+g.no+'" aria-label="Comment of activity '+g.no+'" placeholder="Comment or description of the PIC">'+esc(cm)+'</textarea>'+B('Submit','xobsub',{sm:1,p:1,id:x.id+':'+g.no,r})+'</div><div class="mut small">The PIC submits in ESS, or HR submits here for the PIC. The date is the day of the submit.</div>'
      :'<span class="mut small">Waiting for the PIC.</span>')+'</td></tr>'}).join('');
   const dt=(k,l)=>'<label class="lbl"><span>'+l+'</span><input type="date" data-chg="xeihd" data-r="'+r+'" data-k="'+k+'" value="'+esc(hv(k))+'"'+(edit?'':' disabled')+'></label>';
   return '<section class="card" style="overflow:hidden;margin-top:16px"><div class="tbar"><b>'+esc(d.judul||'FORM CHECK LIST KARYAWAN BERHENTI')+'</b><span class="mut small">'+esc(d.progress||'')+' done</span>'+
@@ -320,7 +320,11 @@ SRVX[XIS]=xisPage;
    It was drawn under the list and the paging, so "Check items" seemed to do nothing. Back to the list returns. The page
    texts name the setups of now. */
 {const _pg=xObPage;
- xObPage=function(r){const P=xp(r),iv=r===XEI,cur=(P.rows||[]).find(x=>String(x.id)===String(P.cur));
+ xObPage=function(r){const P=xp(r),iv=r===XEI;
+  // after a Submit or Save (xAgain) the list is read again first; before (QA, 08-12-2026) the open sheet kept the old rows
+  // until the page was reloaded, so a submitted activity still showed Pending and the next submit sent an old version
+  if((r===XOB||r===XEI)&&P.cur&&P.st!=='ok'){const h=_pg(r);if(P.st!=='ok')return h}
+  const cur=(P.rows||[]).find(x=>String(x.id)===String(P.cur));
   if(!cur||(r!==XOB&&r!==XEI))return _pg(r).replace('Termination › Setup › Clearance Items','Termination › Setup › Exit Clearance Setup').replace('Termination › Setup › Exit Interview Questions','Termination › Setup › Exit Interview Setup');
   return ph(iv?'Exit Interview':'Offboarding Clearance',esc(cur.employee_no+' · '+(cur.full_name||'')+' · '+(cur.data.termination_no||'')),B('Back to the list','xobcur',{id:'',r,i:'undo'}))+(iv?xEiForm(r,cur):xObForm(r,cur))};
  const _cur=ACT.xobcur;ACT.xobcur=function(){const out=_cur.apply(this,arguments);window.scrollTo(0,0);return out};
@@ -412,7 +416,10 @@ addF('/__terminasi','Needs Exit Clearance#perlu_clearance:sel=Yes,No|Needs Exit 
 (function(){const c=CFG['/__terminasi'];if(c&&c.C&&!c.C.some(x=>x.k==='perlu_clearance')){const i=c.C.findIndex(x=>x.k==='rehire_ok');c.C.splice(i<0?c.C.length:i+1,0,{k:'perlu_clearance',l:'Exit Clearance'},{k:'perlu_interview',l:'Exit Interview'})}})();
 ACT.xeipart=(v,b)=>{const P=xp(b.dataset.r);P.part=v;P.ed={};render()};
 CHG.xobcm=el=>{const P=xp(el.dataset.r);(P.cm=P.cm||{})[el.dataset.k]=el.value};
-ACT.xobsub=(v,b)=>{const r=b.dataset.r,P=xp(r),[id,no]=String(v).split(':'),x=(P.rows||[]).find(z=>String(z.id)===String(id));if(!x)return;const c=String((P.cm||{})[no]||'').trim();
- if(!c){toast('Write the comment of activity '+no+' first.','err');const t=document.querySelector('[data-chg="xobcm"][data-k="'+no+'"]');if(t)t.focus();return}
+// the comment is kept while it is typed, without drawing the page again: with data-chg the change on leaving the box drew the
+// page under the mouse, so the first click on Submit was lost and HR had to click twice (QA, 08-12-2026)
+document.addEventListener('input',e=>{const el=e.target;if(el.dataset&&el.dataset.inp==='xobcm')CHG.xobcm(el)});
+ACT.xobsub=(v,b)=>{const r=b.dataset.r,P=xp(r),[id,no]=String(v).split(':'),x=(P.rows||[]).find(z=>String(z.id)===String(id));if(!x)return;const box=document.querySelector('[data-inp="xobcm"][data-k="'+no+'"]'),c=String((P.cm||{})[no]||(box&&box.value)||'').trim();
+ if(!c){toast('Write the comment of activity '+no+' first.','err');if(box)box.focus();return}
  srvWork('Submitting…',async()=>{try{const d=await sapi('POST','offboarding/'+id+'/submit',{version:x.version,kegiatan_no:+no,comment:c});return ()=>{delete P.cm[no];xAgain(r);toast('Activity '+no+' is done: '+d.progress+' items done.')}}
   catch(e){const m=Object.values(e.errors||{}).flat()[0];return ()=>toast(esc(m||e.message),'err')}}).then(f=>f&&f())};

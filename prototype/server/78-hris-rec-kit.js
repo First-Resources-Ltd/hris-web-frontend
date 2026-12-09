@@ -1,0 +1,56 @@
+/* ===== Recruitment: small parts shared by the screens made like the old recruitment app (the user, 08-12-2026) ===== */
+/* typing in a field marked data-recinp="k" calls RECINP[k](el) without drawing the page again (the cursor stays) */
+const RECINP={};
+document.addEventListener('input',e=>{const t=e.target,k=t&&t.dataset&&t.dataset.recinp;if(k&&RECINP[k])RECINP[k](t)});
+/* the look of the recruitment parts (HRIS colours) */
+{const st=document.createElement('style');st.textContent='.rec-pl{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:10px;overflow:hidden}.rec-pl button{all:unset;cursor:pointer;padding:10px 14px;font-size:13.5px;border-top:1px solid var(--line)}.rec-pl button:first-child{border-top:0}.rec-pl button:hover,.rec-pl button:focus-visible{background:var(--ps);color:var(--pri)}.rec-chip{display:inline-flex;align-items:center;gap:6px;background:var(--ps);color:var(--pri);border-radius:999px;padding:4px 6px 4px 12px;font-size:12.5px;font-weight:500}.rec-chip button{all:unset;cursor:pointer;width:20px;height:20px;border-radius:50%;text-align:center;line-height:20px}.rec-chip button:hover{background:rgba(0,0,0,.08)}.rec-sec{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.rec-chip .rec-chl{width:auto;height:auto;border-radius:0;line-height:inherit}.rec-chip .rec-chl:hover{background:none;text-decoration:underline}';document.head.appendChild(st)}
+/* tabs: [[key,label,count?]] */
+const recTabs=(cur,list,act,id)=>'<div class="tabs" role="tablist" style="margin-bottom:14px">'+list.map(([k,l,n])=>'<button role="tab" aria-selected="'+(cur===k)+'" class="'+(cur===k?'on':'')+'" data-act="'+act+'" data-id="'+esc((id?id+'|':'')+k)+'">'+esc(l)+(n!=null?' <span class="n">'+esc(String(n))+'</span>':'')+'</button>').join('')+'</div>';
+/* a section title with an optional button on the right */
+const recHead=(t,right)=>'<div class="row" style="align-items:center;gap:8px;margin:14px 0 6px"><b style="font-size:13px">'+esc(t)+'</b><span style="flex:1"></span>'+(right||'')+'</div>';
+const recNote=t=>'<p class="mut small" style="margin:4px 0 10px">'+t+'</p>';
+const recBox=h=>'<div class="rec-sec">'+h+'</div>';
+/* the picker of the old app (showAppPickerDialog): a search box and a list; search(q) gives [[value,label]] */
+let RPK=null;
+const recPick=o=>{RPK=Object.assign({rows:[],busy:true,back:S.modal&&S.modal.k!=='recpick'?S.modal:null},o);openModal({k:'recpick'});recPickRun('')};
+const recPickRun=async q=>{const me=RPK;if(!me)return;me.busy=true;me.q=q;recPickDraw();
+ try{const rows=await me.search(q);if(RPK!==me||me.q!==q)return;me.rows=rows}catch(e){if(RPK===me){me.rows=[];me.err=e.message}}
+ me.busy=false;recPickDraw()};
+const recPickDraw=()=>{const L=document.getElementById('rpk_l');if(!L||!RPK)return;
+ L.innerHTML=RPK.busy?'<div class="mut small" style="padding:10px">Loading…</div>':RPK.err?'<div class="err">'+esc(RPK.err)+'</div>':
+  (RPK.rows.length?'<div class="rec-pl">'+RPK.rows.map((x,i)=>'<button type="button" data-act="rpkpick" data-id="'+i+'">'+esc(x[1])+'</button>').join('')+'</div>':'<div class="mut small" style="padding:10px">Nothing found.</div>')};
+RECINP.rpk=el=>{clearTimeout(RECINP._t);RECINP._t=setTimeout(()=>recPickRun(el.value.trim()),300)};
+ACT.rpkpick=i=>{const me=RPK,x=me&&me.rows[+i];if(!x)return;S.modal=me.back||null;RPK=null;render();me.done(x[0],x[1])};
+{const _m78=modalHtml;modalHtml=function(){const M=S.modal;if(!M||M.k!=='recpick'||!RPK)return _m78();
+  setTimeout(()=>{recPickDraw();const q=document.getElementById('rpk_q');if(q&&document.activeElement!==q)q.focus()},0);
+  // the dialog the picker was opened from stays visible behind it, as in the old app
+  let under='';if(RPK.back){S.modal=RPK.back;try{under=modalHtml()}finally{S.modal=M}under=under.replace(/ id="mdt"/g,'').replace(/ data-close="1"/,'').replace(/ (id|for)="(tp_|rt_|rmf_|rpk_|ft_)[^"]*"/g,'')}
+  return under+'<div class="ov c" style="background:rgba(15,23,42,.25)"><div class="md" role="dialog" aria-modal="true" aria-labelledby="mdt" style="width:min(560px,100%)"><div class="mh"><h2 style="font-size:18px;font-weight:700" id="mdt">'+esc(RPK.t)+'</h2>'+
+   '<input id="rpk_q" type="search" placeholder="Search…" data-recinp="rpk" value="'+esc(RPK.q||'')+'" style="width:100%;margin:10px 0" aria-label="Search">'+
+   '<div id="rpk_l" style="max-height:360px;overflow:auto"></div></div><div class="mf">'+B('Cancel','rpkclose')+'</div></div></div>'}}
+ACT.rpkclose=()=>{const me=RPK;S.modal=me&&me.back||null;RPK=null;render()};
+/* the lookups the old app used (RecruitmentLookups) */
+const recLook={
+ employees:async q=>((await rpApi('GET','karyawan/dropdown?limit=50&search='+encodeURIComponent(q))).data||[]).map(r=>[String(r.nik),(r.nama||'')+' ('+r.nik+')']),
+ ptks:async q=>((await rpApi('GET','talent-requests?per_page=50&text='+encodeURIComponent(q))).data||[]).map(r=>[String(r.kode),r.kode+' · '+[(r.posisi||{}).nama,(r.department||{}).nama].filter(Boolean).join(' · ')])};
+/* numbers typed with a comma */
+const recNum=v=>{const t=String(v??'').trim().replace(',','.');return t===''?null:(isNaN(+t)?NaN:+t)};
+const recNumTxt=v=>v==null?'':String(+v===Math.round(+v)?Math.round(+v):v);
+/* a question over the dialog it comes from (showGlobalConfirmationDialog of the old app): o={t,msg (html),ok,d,go} */
+let RAK=null;
+const recAsk=o=>{RAK=Object.assign({back:S.modal&&S.modal.k!=='recask'?S.modal:null},o);openModal({k:'recask'})};
+{const _m78b=modalHtml;modalHtml=function(){const M=S.modal;if(!M||M.k!=='recask'||!RAK)return _m78b();
+  let under='';if(RAK.back){S.modal=RAK.back;try{under=modalHtml()}finally{S.modal=M}under=under.replace(/ id="mdt"/g,'').replace(/ data-close="1"/,'').replace(/ (id|for)="(tp_|rt_|rmf_|rpk_|ft_)[^"]*"/g,'')}
+  return under+'<div class="ov c" style="background:rgba(15,23,42,.25)"><div class="md" role="alertdialog" aria-modal="true" aria-labelledby="mdt" style="width:min(520px,100%)"><div class="mh"><h2 style="font-size:18px;font-weight:700" id="mdt">'+esc(RAK.t)+'</h2>'+
+   '<p style="margin:10px 0 0;line-height:1.5">'+RAK.msg+'</p></div><div class="mf">'+B('Cancel','rakno')+B(RAK.ok||'Continue','rakyes',{p:!RAK.d,d:!!RAK.d})+'</div></div></div>'}}
+ACT.rakno=()=>{const me=RAK;S.modal=me&&me.back||null;RAK=null;render();if(me&&me.no)me.no()};
+ACT.rakyes=()=>{const me=RAK;S.modal=me&&me.back||null;RAK=null;render();if(me)me.go()};
+/* files of the portal (CV, documents, letters): downloaded through HRIS and saved by the browser */
+const recDownload=async(path,fallback)=>{let r;
+ try{r=await fetch('/hris-api/recruitment-portal/'+path,{credentials:'same-origin',cache:'no-store',redirect:'error'})}catch(e){throw new Error('HRIS cannot be reached. Check the HRIS server, then try again.')}
+ const cd=r.headers.get('Content-Disposition')||'';
+ if(!r.ok||!/attachment/i.test(cd)){let m='The file could not be opened.';try{const j=await r.json();m=j.message||m}catch(e){}throw new Error(m)}
+ const name=(cd.match(/filename="?([^";]+)"?/i)||[])[1]||fallback||'file',b=await r.blob(),u=URL.createObjectURL(b),a=document.createElement('a');
+ a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);return name};
+/* a chosen file as {name, content (base64)}: the upload goes in the JSON body as _files {field: ...} (HRIS takes JSON only) */
+const recFile64=f=>new Promise((ok,no)=>{const rd=new FileReader();rd.onload=()=>ok({name:f.name,content:String(rd.result).split(',')[1]||''});rd.onerror=()=>no(new Error('The file could not be read.'));rd.readAsDataURL(f)});

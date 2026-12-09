@@ -84,7 +84,8 @@ const _trxAsk=trxAsk;trxAsk=function(route,ids,act){if(act==='Post'&&route==='/e
 const _validate3=validate;validate=function(route,vals,id){const E=_validate3(route,vals,id);
  if(route==='/new_employee'&&polNum('emp','empid').method==='Manual'&&!vals.nik_manual)E.nik_manual='Employee ID is manual (Personnel Policy) — enter the ID';
  if(route==='/leave_schedule'){const p=pol('lv');if(p.half!=='Yes'&&vals.hari&&vals.hari!=='Full Day')E.hari='Half-day leave is not allowed (Leave Policy)';if(vals.jenis==='Annual Leave'&&+p.notice>0&&vals.mulai&&!id&&dDiff(TODAY,vals.mulai)<+p.notice)E.mulai='Annual leave needs '+p.notice+' day(s) notice (Leave Policy)'}
- if(route==='/employee_termination'&&vals.kode_terminasi==='RSG'&&vals.tanggal_pengajuan&&vals.tanggal_efektif){const n=+pol('trm').notice;if(n&&dDiff(vals.tanggal_pengajuan,vals.tanggal_efektif)<n)E.tanggal_efektif='Resignation needs '+n+' days notice (Termination Policy)'}
+ /* a resignation = a reason of the category Voluntary; the example code RSG is not in the masters (QA, 08-12-2026) */
+ if(route==='/employee_termination'&&vals.tanggal_pengajuan&&vals.tanggal_efektif&&((refRows('/__terminasi').find(x=>x.kode===vals.kode_terminasi)||{}).kategori==='Voluntary'||vals.kode_terminasi==='RSG')){const n=+pol('trm').notice;if(n&&dDiff(vals.tanggal_pengajuan,vals.tanggal_efektif)<n)E.tanggal_efektif='A resignation needs '+n+' days notice between the Applied Date and the Effective Date (Termination Policy)'}
  if(route==='/employee_loan'&&vals.nik){const p=pol('loan');if(p.multi!=='Yes'&&(DB['/employee_loan']||[]).some(l=>l.nik===vals.nik&&String(l.id)!==String(id)&&['Open','Approved','Posted'].includes(l.status)&&!l.eliminated))E.nik='Employee already has an active loan (Loan Policy)'}
  return E};
 CFG['/employee_termination'].dflt=Object.assign({},CFG['/employee_termination'].dflt,{get proporsional_payroll(){return pol('trm').prop==='Yes'?'Yes':'No'}});

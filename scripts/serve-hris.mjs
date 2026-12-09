@@ -46,7 +46,7 @@ const PASS = ['accept', 'content-type', 'content-length', 'cookie', 'origin', 's
 // the bridge for ESS (exit clearance and exit interview) and the recruitment portal: on only with HRIS_BRIDGE=on in the backend
 const BRIDGE = /^\/hris-(ess|bridge)\/[a-z0-9/_-]+(\?[^#]*)?$/i;
 function proxy(req, res) {
-  if (+req.headers['content-length'] > (UAT && req.url === '/hris-api/uat/save' ? 32 : 2) * MB) { answer(res, 413, 'This is too large.'); req.resume(); return; }
+  if (+req.headers['content-length'] > (UAT && req.url === '/hris-api/uat/save' ? 32 : /^\/hris-api\/business-trip\//.test(req.url) ? 16 : 2) * MB) { answer(res, 413, 'This is too large.'); req.resume(); return; }
   if (req.headers['transfer-encoding']) { answer(res, 411, 'Send the length of the data.'); req.resume(); return; }
   // the least busy PHP process; the first one when all are equal
   const w = busy.indexOf(Math.min(...busy)), port = API + w;
@@ -54,6 +54,8 @@ function proxy(req, res) {
   for (const h of PASS) if (req.headers[h] !== undefined) headers[h] = req.headers[h];
   // the apps of the other team (ESS, the recruitment portal) sign in with their own bearer token
   if (BRIDGE.test(req.url) && req.headers.authorization !== undefined) headers.authorization = req.headers.authorization;
+  // the recruitment portal answering a call of HRIS: its internal key and the HRIS user's NIK (the backend checks both)
+  if (/^\/hris-bridge\//.test(req.url)) for (const h of ['x-internal-key', 'x-nik']) if (req.headers[h] !== undefined) headers[h] = req.headers[h];
   busy[w]++; let done = false; const free = () => { if (!done) { done = true; busy[w]--; } };
   res.on('close', free);
   const up = http.request({ host: HOST, port, method: req.method, path: req.url, headers, timeout: 130000 }, (r) => {
@@ -70,7 +72,8 @@ const server = http.createServer(async (req, res) => {
   const host = (req.headers.host || '').toLowerCase();
   if (host === `localhost:${PORT}` && req.method === 'GET') { res.writeHead(302, { ...SAFE, location: ORIGIN + '/' }); res.end(); return; }
   if (host !== `${HOST}:${PORT}`) { answer(res, 403, 'Open ' + ORIGIN); return; }
-  if (/^\/hris-api\/[a-z0-9/_-]+(\?[^#]*)?$/i.test(req.url) || BRIDGE.test(req.url)) { proxy(req, res); return; }
+  // a part may be an e-mail address (recruitment-portal/candidate-database/{email}); never ".."
+  if ((/^\/hris-api\/[a-z0-9/_.%@+-]+(\?[^#]*)?$/i.test(req.url) && !/(^|\/)\.\.?(\/|\?|$)|%2e%2e|%2f/i.test(req.url.split('?')[0])) || BRIDGE.test(req.url)) { proxy(req, res); return; }
   const f = req.method === 'GET' && FILES[req.url.split('?')[0]];
   if (!f) { answer(res, 404, 'Not found'); return; }
   try {
@@ -81,7 +84,7 @@ const server = http.createServer(async (req, res) => {
 
 const phps = []; let closing = false;
 function startPhp(port) {
-  const php = spawn(PHP, [...(UAT ? ['-d', 'post_max_size=33M', '-d', 'memory_limit=768M'] : ['-d', 'max_execution_time=120', '-d', 'memory_limit=768M']), '-S', `${HOST}:${port}`, '-t', path.join(BACKEND, 'public'), path.join(BACKEND, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php')], {
+  const php = spawn(PHP, [...(UAT ? ['-d', 'post_max_size=33M', '-d', 'memory_limit=768M'] : ['-d', 'max_execution_time=120', '-d', 'memory_limit=768M', '-d', 'post_max_size=17M']), '-S', `${HOST}:${port}`, '-t', path.join(BACKEND, 'public'), path.join(BACKEND, 'vendor/laravel/framework/src/Illuminate/Foundation/resources/server.php')], {
     cwd: path.join(BACKEND, 'public'), stdio: ['ignore', 'ignore', 'ignore'], windowsHide: true,
     env: { ...process.env, APP_ENV: ENV, HRIS_LOCAL_ONLY: 'true', HRIS_ORIGIN: ORIGIN, HRIS_COOKIE_SECURE: 'false', HRIS_UAT_MODE: UAT ? 'true' : 'false' },
   });

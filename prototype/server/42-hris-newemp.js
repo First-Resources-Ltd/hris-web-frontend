@@ -10,7 +10,11 @@ const NEP={tipe_rekrut:'recruitment_type',nik_manual:'employee_no',nik_rehire:'p
 /* server part.field: form field, or tax.x for the data that is only in the upload */
 const NEQ={'salary.template':'salary_tpl','bank.bank_code':'kode_bank','bank.account':'no_rekening','bank.account_holder':'nama_rekening','tax.ptkp':'ptkp','tax.pph_template':'tax.pph','tax.kpp':'tax.kpp','tax.tax_number':'tax.npwp','tax.effective_from':'tax.from',
  'bpjs_health.is_member':'bpjs_kes','bpjs_health.reason_code':'bpjs_kes_reason','bpjs_health.registration_code':'tax.kesbu','bpjs_health.member_no':'tax.kesno','bpjs_health.effective_from':'tax.kesdate',
- 'bpjs_employment.template':'bpjs_tk_tpl','bpjs_employment.registration_code':'tax.tknpp','bpjs_employment.member_no':'tax.tkno','bpjs_employment.effective_from':'tax.tkdate'};
+ 'bpjs_employment.template':'bpjs_tk_tpl','bpjs_employment.registration_code':'tax.tknpp','bpjs_employment.member_no':'tax.tkno','bpjs_employment.effective_from':'tax.tkdate',
+ /* from the recruitment portal (Pass Onboarding), as the old api-hris draft (the user, 09-12-2026) */
+ 'bpjs_health.template':'tax.kestpl','last_spt.spt_process_date':'tax.sptdate','last_spt.spt_13':'tax.spt13','last_spt.spt_18':'tax.spt18'};
+/* fields of a family / education row the form has no column for: kept as the server has them, so saving the form does not drop them */
+const NEFX=['tmp','tgl_wafat','kawin','kerja','pek','pers','pend','siswa','telp','hidup','tgl_nikah','kes'],NEEX=['tipe','fakultas','kota','ijazah','hasil','gelar_depan','gelar_belakang'];
 const NEL={id_card:'idcards',family:'family',education:'education',job_experience:'experience',emergency:'emg_name'};
 const neS=v=>v==null?'':String(v),nePick=(o,K)=>K.reduce((a,k)=>(o[k]!==undefined&&o[k]!==null&&(a[k]=neS(o[k])),a),{});
 function neData(r,nh,old){const T=Object.assign({},(nh||{}).tax||{}),yn=v=>v===true||v==='Yes'?'Yes':'No',d={profile:{},lists:{}},was=(old&&old.lists)||{};Object.keys(NETF).forEach(k=>{if(r[k]!=null&&r[k]!=='')T[NETF[k]]=r[k]});
@@ -23,8 +27,8 @@ function neData(r,nh,old){const T=Object.assign({},(nh||{}).tax||{}),yn=v=>v===t
  /* a card keeps its number on the server when the masked number did not change */
  const free=(was.id_card||[]).slice();let cards=neJ(r.idcards);if(!cards.length&&r.no_ktp)cards=[{tipe:r.id_type||'KTP',no:r.no_ktp,exp:r.ktp_valid,seumur:r.ktp_valid?'No':'Yes'}];
  d.lists.id_card=cards.filter(c=>c.tipe||c.no).map(c=>{const o=nePick(c,['tipe','penerbit','terbit','seumur','exp']);if(o.seumur==='Yes')o.exp='';if(!neMask(c.no))o.no=neS(c.no);else{const i=free.findIndex(x=>x.tipe===c.tipe&&x.no===c.no);if(i>=0)o.key=free.splice(i,1)[0].key}return o});
- const dead=((nh||{}).fam||[]);d.lists.family=neJ(r.family).filter(x=>x.nama).map(x=>Object.assign(nePick(x,['rel','nama','jk','tgl']),{tanggungan:yn(x.tanggungan),hidup:dead.some(y=>nhN(y.nama)===nhN(x.nama))?'No':'Yes'}));
- const ed=neJ(r.education).filter(x=>x.jenjang||x.inst);d.lists.education=ed.map(x=>Object.assign(nePick(x,['jenjang','jurusan','inst','lulus','ipk']),{mulai_th:neS(x.mulai),terakhir:ed.length===1?'Yes':yn(x.terakhir)}));
+ const dead=((nh||{}).fam||[]);d.lists.family=neJ(r.family).filter(x=>x.nama).map(x=>Object.assign(nePick(x,['rel','nama','jk','tgl'].concat(NEFX)),{tanggungan:yn(x.tanggungan),hidup:x.hidup==='No'||dead.some(y=>nhN(y.nama)===nhN(x.nama))?'No':'Yes'}));
+ const ed=neJ(r.education).filter(x=>x.jenjang||x.inst);d.lists.education=ed.map(x=>Object.assign(nePick(x,['jenjang','jurusan','inst','lulus','ipk'].concat(NEEX)),{mulai_th:neS(x.mulai),terakhir:ed.length===1?'Yes':yn(x.terakhir)}));
  d.lists.job_experience=neJ(r.experience).filter(x=>x.pers).map(x=>nePick(x,['pers','jab','mulai','akhir','alasan']));
  d.lists.emergency=(r.emg_name?[{nama:neS(r.emg_name),rel:neS(r.emg_rel),telp:neS(r.emg_phone)}]:[]).concat(((nh||{}).emg||[]).map(x=>nePick(x,['nama','rel','telp'])));return d}
 function neRow(x){const r={id:x.id,status:x.status,nama:x.subject_name,nik_manual:x.number||x.employee_no||'',tanggal_bergabung:x.transaction_date,tipe_rekrut:x.reason_code,kode_perusahaan:x.company_code,kode_department:x.department_code,kode_lokasi_fisik:x.location_code,
@@ -33,8 +37,8 @@ function neRow(x){const r={id:x.id,status:x.status,nama:x.subject_name,nik_manua
   const L_=d.lists||{},J=(k,f)=>JSON.stringify((L_[k]||[]).map(f)),m=(L_.emergency||[]);r.allow=(d.salary||{}).salary_items||'{}';
   /* the flag is not stored: the same domicile and KTP address mean Yes (QA, 08-12-2026; before it came back No) */
   const pa=d.profile||{},ad=x=>neS(x).trim().replace(/\s+/g,' ').toLowerCase();r.same_addr=ad(pa.domicile_address)&&ad(pa.domicile_address)===ad(pa.id_card_address)?'Yes':'No';
-  r.idcards=J('id_card',c=>Object.assign(nePick(c,['tipe','no','penerbit','terbit','seumur','exp']),/ktp/i.test(c.tipe)?{alamat:neS(d.profile.id_card_address)}:{}));r.family=J('family',z=>nePick(z,['rel','nama','jk','tgl','tanggungan']));
-  r.education=J('education',z=>Object.assign(nePick(z,['jenjang','jurusan','inst','lulus','ipk']),{mulai:neS(z.mulai_th),terakhir:z.terakhir==='Yes'}));r.experience=J('job_experience',z=>nePick(z,['pers','jab','mulai','akhir','alasan']));
+  r.idcards=J('id_card',c=>Object.assign(nePick(c,['tipe','no','penerbit','terbit','seumur','exp']),/ktp/i.test(c.tipe)?{alamat:neS(d.profile.id_card_address)}:{}));r.family=J('family',z=>nePick(z,['rel','nama','jk','tgl','tanggungan'].concat(NEFX)));
+  r.education=J('education',z=>Object.assign(nePick(z,['jenjang','jurusan','inst','lulus','ipk'].concat(NEEX)),{mulai:neS(z.mulai_th),terakhir:z.terakhir==='Yes'}));r.experience=J('job_experience',z=>nePick(z,['pers','jab','mulai','akhir','alasan']));
   if(m[0])Object.assign(r,{emg_name:m[0].nama,emg_rel:m[0].rel,emg_phone:m[0].telp});const c=(L_.id_card||[])[0]||{};Object.assign(r,{id_type:c.tipe||'',no_ktp:c.no||'',ktp_valid:c.exp||''});
   Object.keys(NETF).forEach(k=>{r[k]=T[NETF[k]]||''});r.nh_acc=(d.bank||{}).account_type||'';r.__nh={tax:T,acc:(d.bank||{}).account_type||'',emg:m.slice(1),fam:(L_.family||[]).filter(z=>z.hidup==='No').map(z=>({nama:z.nama,hidup:'No'}))};r.__srv=d}
  return srvNames(NEW,r)}
@@ -73,14 +77,17 @@ const _impgo42=ACT.impgo;ACT.impgo=function(){const M=S.modal;if(!M||M.r!==NEW||
 
 /* ===== New Employee form (the user, 03-12-2026): Bank, PPh 21, BPJS Kesehatan and BPJS Ketenagakerjaan in sections of
  * their own, with the fields of the upload sheets (NPWP, KPP, card and member numbers, start dates), as in Blue ===== */
-const NETF={nh_pph:'pph',nh_kpp:'kpp',nh_npwp:'npwp',nh_from:'from',nh_kesbu:'kesbu',nh_kesno:'kesno',nh_kesdate:'kesdate',nh_tknpp:'tknpp',nh_tkno:'tkno',nh_tkdate:'tkdate'};
+const NETF={nh_pph:'pph',nh_kpp:'kpp',nh_npwp:'npwp',nh_from:'from',nh_kesbu:'kesbu',nh_kesno:'kesno',nh_kesdate:'kesdate',nh_tknpp:'tknpp',nh_tkno:'tkno',nh_tkdate:'tkdate',
+ nh_kestpl:'kestpl',nh_sptdate:'sptdate',nh_spt13:'spt13',nh_spt18:'spt18'};
 (function(){const c=CFG[NEW];if(!c||c.F.some(f=>f.k==='nh_npwp'))return;
  const add=(after,spec)=>{const i=c.F.findIndex(f=>f.k===after);c.F.splice(i<0?c.F.length:i+1,0,...pform(spec))};
  add('nama_rekening','Account Type#nh_acc:sel=TAB,CASH');
  add('ptkp','PPh 21 Template#nh_pph:ref=/pph_template|KPP#nh_kpp:ref=/kpp|NPWP#nh_npwp|PPh 21 Start Date#nh_from:date');
- add(c.F.some(f=>f.k==='bpjs_kes_reason')?'bpjs_kes_reason':'bpjs_kes','BPJS Kesehatan NPP#nh_kesbu:ref=/npp_bpjs_kes|BPJS Kesehatan Card No.#nh_kesno|BPJS Kesehatan Start Date#nh_kesdate:date');
+ add(c.F.some(f=>f.k==='bpjs_kes_reason')?'bpjs_kes_reason':'bpjs_kes','BPJS Kesehatan Template#nh_kestpl:ref=/bpjs_kesehatan|BPJS Kesehatan NPP#nh_kesbu:ref=/npp_bpjs_kes|BPJS Kesehatan Card No.#nh_kesno|BPJS Kesehatan Start Date#nh_kesdate:date');
  add('bpjs_tk_tpl','BPJS Ketenagakerjaan NPP#nh_tknpp:ref=/npp_bpjs_tk|BPJS Ketenagakerjaan Member No.#nh_tkno|BPJS Ketenagakerjaan Start Date#nh_tkdate:date');
- c.sec=Object.assign({},c.sec,{salary_tpl:'6 · Salary',kode_bank:'7 · Bank Account',ptkp:'8 · PPh 21 Status',bpjs_kes:'9 · BPJS Kesehatan',bpjs_tk_tpl:'10 · BPJS Ketenagakerjaan',education:'11 · Education',experience:'12 · Work Experience'});
+ /* the last SPT income of an employee who moves in mid-year: all three or none; posting adds it to Last SPT (the user, 09-12-2026) */
+ add('nh_tkdate','SPT Process Date#nh_sptdate:date|SPT 13 (Income)#nh_spt13:money|SPT 18 (Tax)#nh_spt18:money');
+ c.sec=Object.assign({},c.sec,{salary_tpl:'6 · Salary',kode_bank:'7 · Bank Account',ptkp:'8 · PPh 21 Status',bpjs_kes:'9 · BPJS Kesehatan',bpjs_tk_tpl:'10 · BPJS Ketenagakerjaan',nh_sptdate:'11 · Last SPT Income (optional)',education:'12 · Education',experience:'13 · Work Experience'});
  /* the steps in the order of the fields, so a step shows its own fields (the user, 03-12-2026) */
  const S2=c.sec;c.sec={};c.F.forEach(f=>{if(S2[f.k])c.sec[f.k]=S2[f.k]});Object.keys(S2).forEach(k=>{if(!c.sec[k])c.sec[k]=S2[k]});
  c._D=null})();
@@ -98,3 +105,12 @@ const neSyn=(m,v)=>{const N=refRows(m).map(x=>x.nama);if(!v||N.includes(v))retur
 document.addEventListener('change',e=>{if(!SRV.ready||!e.target||e.target.name!=='nik_rehire'||!isNE())return;setTimeout(()=>{const V=S.drawer&&S.drawer.vals;if(!V)return;
  const fix=(k,m,f)=>{let L;try{L=JSON.parse(V[k]||'[]')}catch(_){return}if(!Array.isArray(L))return;L.forEach(r=>{r[f]=neSyn(m,r[f])});V[k]=JSON.stringify(L)};
  fix('family','/family_relation','rel');fix('education','/jenjang_pendidikan','jenjang');if(V.edu_level)V.edu_level=neSyn('/jenjang_pendidikan',V.edu_level);render()},0)});
+
+/* Family Members: the marriage date and the additional BPJS Kesehatan member (Pass Onboarding of the recruitment portal sends both,
+ * as the old api-hris draft had them; the user, 09-12-2026). The other columns stay as in the form before. */
+{const _fw42=famWidget;famWidget=function(v){if(!isNE())return _fw42.apply(this,arguments);const h=_fw42.apply(this,arguments),R=famRows(v);let i=-1;
+ return h.replace('<th>Dependent</th>','<th>Dependent</th><th>Marriage Date</th><th title="Additional member of the employee\'s BPJS Kesehatan">BPJS Kes (add.)</th>')
+  .replace(/(<select data-fam="(\d+)\.tanggungan"[\s\S]*?<\/select><\/td>)/g,(m,a,n)=>{const r=R[+n]||{};
+   return a+'<td><input type="date" data-fam="'+n+'.tgl_nikah" value="'+esc(r.tgl_nikah||'')+'" aria-label="Marriage date"></td><td><select data-fam="'+n+'.kes" aria-label="Additional BPJS Kesehatan member">'+
+    ['No','Yes'].map(o=>'<option'+((r.kes==='Yes'?'Yes':'No')===o?' selected':'')+'>'+o+'</option>').join('')+'</select></td>'})
+  .replace('colspan="6"','colspan="8"')}}
